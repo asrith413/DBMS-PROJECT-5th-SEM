@@ -4,10 +4,11 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Analyst, Incident, IncidentStatus
+from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus
 from app.schemas.incidents import IncidentDetail, IncidentRead
+from app.schemas.resources import AssignmentRead
 from app.services.audit_service import create_audit_log
-from app.services.sla_service import calculate_sla_status
+from app.services.sla_service import as_utc, calculate_sla_status
 
 
 VALID_STATUS_TRANSITIONS: dict[IncidentStatus, IncidentStatus] = {
@@ -35,7 +36,9 @@ def change_incident_status(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Invalid status transition. From {old_status.value}, expected {expected_text}.",
         )
-    if new_status == IncidentStatus.ASSIGNED and not incident.assignments:
+    if new_status == IncidentStatus.ASSIGNED and not any(
+        item.ended_at is None for item in incident.assignments
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Create an analyst assignment to move an Open incident to Assigned.",
@@ -44,7 +47,9 @@ def change_incident_status(
     incident.status = new_status
     if new_status == IncidentStatus.RESOLVED:
         incident.resolved_date = datetime.now(timezone.utc)
-        analyst_ids = sorted({item.analyst_id for item in incident.assignments})
+        analyst_ids = {
+            item.analyst_id for item in incident.assignments if item.ended_at is None
+        }
         if analyst_ids:
             analysts = db.scalars(
                 select(Analyst)
@@ -61,6 +66,19 @@ def change_incident_status(
         performed_by=performed_by,
         action_type=("INCIDENT_RESOLVED" if new_status == IncidentStatus.RESOLVED else "STATUS_CHANGED"),
         action_data={"old_status": old_status.value, "new_status": new_status.value},
+    )
+
+
+def serialize_assignment(item: IncidentAssignment) -> AssignmentRead:
+    return AssignmentRead(
+        assignment_id=item.assignment_id,
+        incident_id=item.incident_id,
+        analyst_id=item.analyst_id,
+        assigned_date=item.assigned_date,
+        role=item.role,
+        analyst_name=item.analyst.user.name,
+        ended_at=item.ended_at,
+        ended_by=item.ended_by,
     )
 
 
@@ -94,16 +112,10 @@ def serialize_incident(
     base_data.update(
         {
             "assignments": [
-                {
-                    "assignment_id": assignment.assignment_id,
-                    "incident_id": assignment.incident_id,
-                    "analyst_id": assignment.analyst_id,
-                    "assigned_date": assignment.assigned_date,
-                    "role": assignment.role,
-                    "analyst_name": assignment.analyst.user.name,
-                }
+                serialize_assignment(assignment)
                 for assignment in sorted(
-                    incident.assignments, key=lambda item: item.assigned_date
+                    incident.assignments,
+                    key=lambda item: (as_utc(item.assigned_date), item.assignment_id),
                 )
             ],
             "assets": incident.asset_links,

@@ -157,6 +157,11 @@ class IncidentAssetRead(ORMModel):
     asset: AssetRead
 
 
+class AssignmentReassign(RequestModel):
+    analyst_id: int = Field(gt=0)
+    role: str | None = Field(default=None, min_length=2, max_length=100)
+
+
 class AssignmentCreate(RequestModel):
     incident_id: int = Field(gt=0)
     analyst_id: int = Field(gt=0)
@@ -170,6 +175,8 @@ class AssignmentRead(ORMModel):
     assigned_date: datetime
     role: str
     analyst_name: str | None = None
+    ended_at: datetime | None = None
+    ended_by: int | None = None
 
 
 class ActionCreate(RequestModel):

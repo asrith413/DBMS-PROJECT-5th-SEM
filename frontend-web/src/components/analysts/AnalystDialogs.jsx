@@ -72,7 +72,7 @@ export function AnalystDetailDialog({ analyst, onClose, onAssign }) {
       {analyst.assignmentRecords.length ? (
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-700/70">
           <table className="data-table min-w-[680px]">
-            <thead><tr><th>Incident</th><th>Status</th><th>Assignment role</th><th>Assigned</th></tr></thead>
+            <thead><tr><th>Incident</th><th>Status</th><th>Assignment role</th><th>Assigned</th><th>Ended</th></tr></thead>
             <tbody>
               {analyst.assignmentRecords.map(({ assignment, incident }) => (
                 <tr key={assignment.assignment_id}>
@@ -86,6 +86,7 @@ export function AnalystDetailDialog({ analyst, onClose, onAssign }) {
                   <td>{incident ? <Badge kind="status" value={incident.status} /> : '-'}</td>
                   <td className="text-slate-300">{assignment.role}</td>
                   <td className="whitespace-nowrap text-xs text-slate-500">{formatDateTime(assignment.assigned_date)}</td>
+                  <td className="whitespace-nowrap text-xs text-slate-500">{assignment.ended_at ? formatDateTime(assignment.ended_at) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -158,7 +159,7 @@ export function AssignmentDialog({ open, analysts, incidents, assignments, initi
     setError(null)
   }, [open, initialAnalyst])
 
-  const assignedKeys = new Set(assignments.map((item) => `${item.analyst_id}:${item.incident_id}`))
+  const assignedKeys = new Set(assignments.filter((item) => !item.ended_at).map((item) => `${item.analyst_id}:${item.incident_id}`))
   const activeIncidents = incidents.filter((incident) => !['Resolved', 'Closed'].includes(incident.status))
   const availableIncidents = analystId
     ? activeIncidents.filter((incident) => !assignedKeys.has(`${analystId}:${incident.incident_id}`))

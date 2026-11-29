@@ -162,6 +162,12 @@ class APIClient:
     def create_assignment(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/assignments", json_body=payload)
 
+    def reassign(self, assignment_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", f"/assignments/{assignment_id}/reassign", json_body=payload)
+
+    def unassign(self, assignment_id: int) -> dict[str, Any]:
+        return self._request("DELETE", f"/assignments/{assignment_id}")
+
     def list_incident_assignments(self, incident_id: int) -> list[dict[str, Any]]:
         return self._request("GET", f"/assignments/incident/{incident_id}")
 

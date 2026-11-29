@@ -14,7 +14,6 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -232,10 +231,18 @@ class IncidentAsset(Base):
 class IncidentAssignment(Base):
     __tablename__ = "incident_assignment"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_incident_assignment_active_analyst",
             "incident_id",
             "analyst_id",
-            name="uq_incident_assignment_incident_analyst_once",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+            sqlite_where=text("ended_at IS NULL"),
+        ),
+        CheckConstraint(
+            "(ended_at IS NULL AND ended_by IS NULL) OR "
+            "(ended_at IS NOT NULL AND ended_by IS NOT NULL AND ended_at >= assigned_date)",
+            name="assignment_valid_end",
         ),
         Index("ix_assignment_incident_date", "incident_id", "assigned_date"),
     )
@@ -262,6 +269,11 @@ class IncidentAssignment(Base):
         nullable=False,
         default="Primary Analyst",
         server_default="Primary Analyst",
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT", name="fk_assignment_ended_by"),
+        index=True,
     )
 
     incident: Mapped[Incident] = relationship(back_populates="assignments")

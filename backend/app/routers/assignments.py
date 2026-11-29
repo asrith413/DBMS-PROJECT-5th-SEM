@@ -5,23 +5,46 @@ from sqlalchemy.orm import joinedload
 
 from app.dependencies import AdminOrAnalyst, AdminUser, DatabaseSession
 from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus, Role
-from app.schemas.resources import AssignmentCreate, AssignmentRead
+from app.models.entities import utc_now
+from app.schemas.resources import AssignmentCreate, AssignmentRead, AssignmentReassign
 from app.services.audit_service import create_audit_log
-from app.services.permission_service import require_assigned_analyst_or_admin
+from app.services.incident_service import serialize_assignment
+from app.services.permission_service import (
+    load_incident_for_update,
+    require_active_incident,
+    require_assigned_analyst_or_admin,
+)
 
 
 router = APIRouter(prefix="/assignments", tags=["Assignments"])
 
 
-def assignment_response(item: IncidentAssignment) -> AssignmentRead:
-    return AssignmentRead(
-        assignment_id=item.assignment_id,
-        incident_id=item.incident_id,
-        analyst_id=item.analyst_id,
-        assigned_date=item.assigned_date,
-        role=item.role,
-        analyst_name=item.analyst.user.name,
+def ensure_no_active_assignment(db: DatabaseSession, incident_id: int, analyst_id: int) -> None:
+    duplicate = db.scalar(
+        select(IncidentAssignment.assignment_id).where(
+            IncidentAssignment.incident_id == incident_id,
+            IncidentAssignment.analyst_id == analyst_id,
+            IncidentAssignment.ended_at.is_(None),
+        )
     )
+    if duplicate is not None:
+        raise HTTPException(status_code=409, detail="Analyst is already assigned to this incident.")
+
+
+def load_active_assignment_for_update(db: DatabaseSession, assignment_id: int) -> IncidentAssignment:
+    incident_id = db.scalar(
+        select(IncidentAssignment.incident_id).where(IncidentAssignment.assignment_id == assignment_id)
+    )
+    incident = load_incident_for_update(db, incident_id) if incident_id is not None else None
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Assignment not found.")
+    require_active_incident(incident)
+    assignment = db.get(IncidentAssignment, assignment_id, populate_existing=True)
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Assignment not found.")
+    if assignment.ended_at is not None:
+        raise HTTPException(status_code=409, detail="Assignment has already ended.")
+    return assignment
 
 
 @router.post("", response_model=AssignmentRead, status_code=status.HTTP_201_CREATED)
@@ -30,11 +53,7 @@ def assign_incident(
     current_admin: AdminUser,
     db: DatabaseSession,
 ) -> AssignmentRead:
-    incident = db.scalar(
-        select(Incident)
-        .where(Incident.incident_id == payload.incident_id)
-        .with_for_update(of=Incident)
-    )
+    incident = load_incident_for_update(db, payload.incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found.")
     if incident.status in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED):
@@ -47,14 +66,7 @@ def assign_incident(
     )
     if analyst is None:
         raise HTTPException(status_code=404, detail="Analyst not found.")
-    duplicate = db.scalar(
-        select(IncidentAssignment.assignment_id).where(
-            IncidentAssignment.incident_id == payload.incident_id,
-            IncidentAssignment.analyst_id == payload.analyst_id,
-        )
-    )
-    if duplicate:
-        raise HTTPException(status_code=409, detail="Analyst is already assigned to this incident.")
+    ensure_no_active_assignment(db, incident.incident_id, analyst.user_id)
 
     assignment = IncidentAssignment(
         incident_id=incident.incident_id,
@@ -86,7 +98,94 @@ def assign_incident(
         db.rollback()
         raise HTTPException(status_code=409, detail="Unable to create assignment.") from None
     db.refresh(assignment)
-    return assignment_response(assignment)
+    return serialize_assignment(assignment)
+
+
+@router.post("/{assignment_id}/reassign", response_model=AssignmentRead, status_code=201)
+def reassign_incident(
+    assignment_id: int,
+    payload: AssignmentReassign,
+    current_admin: AdminUser,
+    db: DatabaseSession,
+) -> AssignmentRead:
+    previous = load_active_assignment_for_update(db, assignment_id)
+    ensure_no_active_assignment(db, previous.incident_id, payload.analyst_id)
+    # Lock both analysts in the same order as incident resolution.
+    analysts = {
+        item.user_id: item
+        for item in db.scalars(
+            select(Analyst)
+            .where(Analyst.user_id.in_((previous.analyst_id, payload.analyst_id)))
+            .order_by(Analyst.user_id)
+            .with_for_update(of=Analyst)
+        )
+    }
+    target = analysts.get(payload.analyst_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Analyst not found.")
+
+    ended_at = utc_now()
+    previous.ended_at = ended_at
+    previous.ended_by = current_admin.user_id
+    outgoing = analysts[previous.analyst_id]
+    outgoing.workload = max(0, outgoing.workload - 1)
+    target.workload += 1
+    replacement = IncidentAssignment(
+        incident_id=previous.incident_id,
+        analyst=target,
+        assigned_date=ended_at,
+        role=payload.role or previous.role,
+    )
+    db.add(replacement)
+    try:
+        db.flush()
+        create_audit_log(
+            db,
+            incident_id=previous.incident_id,
+            performed_by=current_admin.user_id,
+            action_type="INCIDENT_REASSIGNED",
+            action_data={
+                "previous_assignment_id": previous.assignment_id,
+                "previous_analyst_id": previous.analyst_id,
+                "assignment_id": replacement.assignment_id,
+                "analyst_id": replacement.analyst_id,
+                "role": replacement.role,
+            },
+            timestamp=ended_at,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Unable to reassign incident.") from None
+    return serialize_assignment(replacement)
+
+
+@router.delete("/{assignment_id}", response_model=AssignmentRead)
+def unassign_incident(
+    assignment_id: int, current_admin: AdminUser, db: DatabaseSession
+) -> AssignmentRead:
+    assignment = load_active_assignment_for_update(db, assignment_id)
+    analyst = db.scalar(
+        select(Analyst).where(Analyst.user_id == assignment.analyst_id).with_for_update(of=Analyst)
+    )
+    ended_at = utc_now()
+    assignment.ended_at = ended_at
+    assignment.ended_by = current_admin.user_id
+    analyst.workload = max(0, analyst.workload - 1)
+    try:
+        create_audit_log(
+            db,
+            incident_id=assignment.incident_id,
+            performed_by=current_admin.user_id,
+            action_type="INCIDENT_UNASSIGNED",
+            action_data={"assignment_id": assignment.assignment_id, "analyst_id": assignment.analyst_id},
+            timestamp=ended_at,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Unable to unassign analyst.") from None
+    return serialize_assignment(assignment)
 
 
 @router.get("", response_model=list[AssignmentRead])
@@ -97,9 +196,12 @@ def list_assignments(
         joinedload(IncidentAssignment.analyst).joinedload(Analyst.user)
     )
     if current_user.role == Role.ANALYST:
-        query = query.where(IncidentAssignment.analyst_id == current_user.user_id)
-    query = query.order_by(IncidentAssignment.assigned_date.desc())
-    return [assignment_response(item) for item in db.scalars(query).all()]
+        query = query.where(
+            IncidentAssignment.analyst_id == current_user.user_id,
+            IncidentAssignment.ended_at.is_(None),
+        )
+    query = query.order_by(IncidentAssignment.assigned_date.desc(), IncidentAssignment.assignment_id.desc())
+    return [serialize_assignment(item) for item in db.scalars(query).all()]
 
 
 @router.get("/incident/{incident_id}", response_model=list[AssignmentRead])
@@ -114,6 +216,6 @@ def list_incident_assignments(
         select(IncidentAssignment)
         .options(joinedload(IncidentAssignment.analyst).joinedload(Analyst.user))
         .where(IncidentAssignment.incident_id == incident_id)
-        .order_by(IncidentAssignment.assigned_date)
+        .order_by(IncidentAssignment.assigned_date, IncidentAssignment.assignment_id)
     )
-    return [assignment_response(item) for item in db.scalars(query).all()]
+    return [serialize_assignment(item) for item in db.scalars(query).all()]

@@ -52,6 +52,8 @@ def render_analysts(api: APIClient, user: dict[str, Any]) -> None:
     incident_titles = {int(item["incident_id"]): item.get("title", "") for item in incidents}
     assigned_by_analyst: dict[int, list[str]] = {}
     for assignment in assignments:
+        if assignment.get("ended_at"):
+            continue
         analyst_id = int(assignment["analyst_id"])
         incident_id = int(assignment["incident_id"])
         label = f"#{incident_id} {incident_titles.get(incident_id, '')}".strip()
@@ -93,7 +95,7 @@ def render_analysts(api: APIClient, user: dict[str, Any]) -> None:
                 for item in analysts
             ]
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-            st.caption("Workload is maintained by the assignment and resolution workflow in the API.")
+            st.caption("Workload is maintained when assignments change or incidents are resolved.")
 
     with assignment_tab:
         active_incidents = [
@@ -107,6 +109,7 @@ def render_analysts(api: APIClient, user: dict[str, Any]) -> None:
             assigned_pairs = {
                 (int(item["incident_id"]), int(item["analyst_id"]))
                 for item in assignments
+                if not item.get("ended_at")
             }
             selected_incident_id = st.selectbox(
                 "Incident",

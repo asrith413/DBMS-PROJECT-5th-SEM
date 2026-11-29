@@ -19,6 +19,7 @@ def analyst_is_assigned(db: Session, incident_id: int, analyst_id: int) -> bool:
                 exists().where(
                     IncidentAssignment.incident_id == incident_id,
                     IncidentAssignment.analyst_id == analyst_id,
+                    IncidentAssignment.ended_at.is_(None),
                 )
             )
         )
@@ -77,6 +78,7 @@ def analyst_can_access_asset(db: Session, asset_id: int, analyst_id: int) -> boo
                     IncidentAsset.asset_id == asset_id,
                     IncidentAssignment.incident_id == IncidentAsset.incident_id,
                     IncidentAssignment.analyst_id == analyst_id,
+                    IncidentAssignment.ended_at.is_(None),
                 )
             )
         )

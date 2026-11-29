@@ -114,13 +114,15 @@ There is no single-item `GET` route for severity. SLA hours must be positive and
 
 ## Assignment Routes
 
-There is no reassignment or assignment-deletion endpoint.
+Assignment responses include `ended_at` and `ended_by`. Both are null for a current assignment. Ending an assignment retains it in history, revokes assignment-based access, and keeps the incident's status and original response SLA milestone.
 
 | Method and path | Access | Input | Key results |
 |---|---|---|---|
 | `POST /assignments` | `ADMIN` | `incident_id`, `analyst_id`, optional `role` | `201`; increments workload and may set status to `Assigned`; `404`; `409` terminal incident, duplicate assignment, or write conflict. |
-| `GET /assignments` | `ADMIN` or profiled `ANALYST` | None | `200`; ADMIN sees all and ANALYST sees own assignments; newest first. |
-| `GET /assignments/incident/{incident_id}` | `ADMIN` or assigned `ANALYST` | Path ID | `200`; chronological list; `404` missing or inaccessible incident. |
+| `POST /assignments/{assignment_id}/reassign` | `ADMIN` | Replacement `analyst_id`, optional `role` | `201`; ends the current assignment, transfers workload, and audits the handoff in one commit. The replacement inherits the previous role when omitted. `404` missing assignment or analyst. `409` ended assignment, terminal incident, or replacement already assigned. |
+| `DELETE /assignments/{assignment_id}` | `ADMIN` | Path ID | `200`; returns the ended assignment, updates workload, and records an audit event. `404` missing assignment. `409` ended assignment or terminal incident. |
+| `GET /assignments` | `ADMIN` or profiled `ANALYST` | None | `200`; ADMIN sees full history and ANALYST sees their own current assignments, newest first. |
+| `GET /assignments/incident/{incident_id}` | `ADMIN` or currently assigned `ANALYST` | Path ID | `200`; chronological history including ended assignments. `404` missing or inaccessible incident. |
 
 ## Action Routes
 

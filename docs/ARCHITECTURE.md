@@ -86,6 +86,7 @@ Examples of one PostgreSQL transaction include:
 
 - Incident creation plus its `INCIDENT_CREATED` audit record.
 - Assignment creation, analyst workload increment, possible `Open` to `Assigned` change, and the assignment audit record.
+- Assignment endings and optional replacements, corresponding analyst workload updates, and the handoff or unassignment audit record. The first assignment remains available for SLA calculations.
 - Action creation plus its audit record.
 - Incident updates, status/severity audit records, `resolved_date`, and workload decrements.
 - Asset/threat-actor association changes plus their audit records.

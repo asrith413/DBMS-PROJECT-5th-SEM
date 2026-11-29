@@ -1,9 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from app.models import Action, AuditLog, IncidentAsset, IncidentAssignment, IncidentStatus
+from app.models import Action, Analyst, AuditLog, IncidentAsset, IncidentAssignment, IncidentStatus, Role, User
+from app.services.auth_service import hash_password
 from app.services.sla_service import calculate_sla_status
+from tests.conftest import TEST_PASSWORD, login
 
 
 def create_incident(context, reporter_headers):
@@ -57,6 +60,113 @@ def test_incident_assignment_updates_status_workload_and_history(
     assert context["incident"].status == IncidentStatus.ASSIGNED
     assert context["analyst"].workload == 1
     assert context["db"].scalar(select(IncidentAssignment).where(IncidentAssignment.assignment_id == assignment["assignment_id"]))
+
+
+def test_reassignment_and_unassignment_update_workload_access_and_audit(
+    context, admin_headers, analyst_headers, reporter_headers, monkeypatch
+):
+    client = context["client"]
+    db = context["db"]
+    outgoing = context["analyst"]
+    incoming = Analyst(
+        expertise="Digital forensics",
+        user=User(
+            name="Second Analyst",
+            email="second.analyst@cims.edu",
+            password_hash=hash_password(TEST_PASSWORD),
+            role=Role.ANALYST,
+        ),
+    )
+    db.add(incoming)
+    db.commit()
+    incoming_headers = login(client, incoming.user.email)
+    incident_id = context["incident"].incident_id
+    admin_id = context["admin"].user_id
+    incident_path = f"/incidents/{incident_id}"
+    history_path = f"/assignments/incident/{incident_id}"
+    first = assign(context, admin_headers, incident_id)
+    first_path = f"/assignments/{first['assignment_id']}"
+    asset_id = context["asset"].asset_id
+    asset_path = f"/assets/{asset_id}"
+    assert client.post(
+        f"{asset_path}/incidents/{incident_id}", headers=admin_headers,
+        json={"impact_type": "Credentials targeted"},
+    ).status_code == 201
+    assert client.get(incident_path, headers=analyst_headers).status_code == 200
+    assert client.get(incident_path, headers=incoming_headers).status_code == 404
+    assert client.get(asset_path, headers=analyst_headers).status_code == 200
+    replacement_payload = {"analyst_id": incoming.user_id}
+    assert client.post(f"{first_path}/reassign", headers=analyst_headers, json=replacement_payload).status_code == 403
+    assert client.delete(first_path, headers=analyst_headers).status_code == 403
+    assert client.post(
+        f"{first_path}/reassign", headers=admin_headers, json={"analyst_id": outgoing.user_id},
+    ).status_code == 409
+
+    def fail_audit_write(*args, **kwargs):
+        raise IntegrityError("Audit write", {}, RuntimeError("Simulated audit failure"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.routers.assignments.create_audit_log", fail_audit_write)
+        response = client.post(f"{first_path}/reassign", headers=admin_headers, json=replacement_payload)
+        assert response.status_code == 409, response.text
+    assert (outgoing.workload, incoming.workload) == (1, 0)
+    assert client.get(history_path, headers=admin_headers).json() == [first]
+    assert client.get(incident_path, headers=analyst_headers).status_code == 200
+    assert client.get(incident_path, headers=incoming_headers).status_code == 404
+
+    response = client.post(f"{first_path}/reassign", headers=admin_headers, json=replacement_payload)
+    assert response.status_code == 201, response.text
+    replacement = response.json()
+    assert replacement["role"] == first["role"]
+    assert replacement["ended_at"] is None
+    assert (outgoing.workload, incoming.workload) == (0, 1)
+    assert client.get(incident_path, headers=incoming_headers).status_code == 200
+    assert client.get(asset_path, headers=incoming_headers).status_code == 200
+    for path in (incident_path, history_path, asset_path, f"/audit?incident_id={incident_id}"):
+        assert client.get(path, headers=analyst_headers).status_code == 404
+    for path in ("/incidents", "/assets", "/assignments"):
+        assert client.get(path, headers=analyst_headers).json() == []
+    assert client.delete(first_path, headers=admin_headers).status_code == 409
+
+    replacement_path = f"/assignments/{replacement['assignment_id']}"
+    response = client.delete(replacement_path, headers=admin_headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["ended_by"] == admin_id
+    assert (outgoing.workload, incoming.workload) == (0, 0)
+    assert client.get(incident_path, headers=incoming_headers).status_code == 404
+    assert client.delete(replacement_path, headers=admin_headers).status_code == 409
+    detail = client.get(incident_path, headers=admin_headers).json()
+    assert detail["status"] == "Assigned"
+    history = client.get(history_path, headers=admin_headers).json()
+    assert history == detail["assignments"]
+    assert [entry["assignment_id"] for entry in history] == [first["assignment_id"], replacement["assignment_id"]]
+    assert all(entry["ended_at"] and entry["ended_by"] == admin_id for entry in history)
+    incident = context["incident"]
+    db.refresh(incident, ["assignments"])
+    sla = calculate_sla_status(incident, now=incident.reported_date + timedelta(hours=9))
+    assert sla["response_breached"] is False
+
+    again = assign(context, admin_headers, incident_id)
+    assert again["assignment_id"] != first["assignment_id"]
+    assert client.get(incident_path, headers=analyst_headers).status_code == 200
+    other = create_incident(context, reporter_headers)
+    assert client.post("/assignments", headers=admin_headers, json={
+        "incident_id": other["incident_id"], "analyst_id": incoming.user_id,
+    }).status_code == 201
+    for next_status in ("Under Investigation", "In Progress", "Resolved"):
+        response = client.patch(incident_path, headers=analyst_headers, json={"status": next_status})
+        assert response.status_code == 200, response.text
+    assert (outgoing.workload, incoming.workload) == (0, 1)
+    assert client.delete(f"/assignments/{again['assignment_id']}", headers=admin_headers).status_code == 409
+
+    records = client.get(f"/audit?incident_id={incident_id}", headers=admin_headers).json()
+    events = [event for event in records if event["action_type"] in {"INCIDENT_REASSIGNED", "INCIDENT_UNASSIGNED"}]
+    assert [event["action_type"] for event in events] == ["INCIDENT_UNASSIGNED", "INCIDENT_REASSIGNED"]
+    assert all(event["performed_by"] == admin_id for event in events)
+    assert events[0]["action_data"]["assignment_id"] == replacement["assignment_id"]
+    assert events[1]["action_data"]["previous_assignment_id"] == first["assignment_id"]
+    assert events[1]["action_data"]["assignment_id"] == replacement["assignment_id"]
+    assert client.get("/audit/verify", headers=admin_headers).json()["integrity_valid"] is True
 
 
 def test_open_incident_cannot_be_marked_assigned_without_assignment(

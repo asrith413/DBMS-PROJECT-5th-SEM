@@ -125,6 +125,7 @@ def list_incidents(
             exists().where(
                 IncidentAssignment.incident_id == Incident.incident_id,
                 IncidentAssignment.analyst_id == current_user.user_id,
+                IncidentAssignment.ended_at.is_(None),
             )
         )
     if incident_status is not None:

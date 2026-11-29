@@ -37,7 +37,10 @@ def list_assets(current_user: CurrentUser, db: DatabaseSession) -> list[Asset]:
                 IncidentAssignment,
                 IncidentAssignment.incident_id == IncidentAsset.incident_id,
             )
-            .where(IncidentAssignment.analyst_id == current_user.user_id)
+            .where(
+                IncidentAssignment.analyst_id == current_user.user_id,
+                IncidentAssignment.ended_at.is_(None),
+            )
             .distinct()
         )
     return list(db.scalars(query.order_by(Asset.name)).all())
@@ -84,6 +87,7 @@ def list_asset_incidents(
             exists().where(
                 IncidentAssignment.incident_id == Incident.incident_id,
                 IncidentAssignment.analyst_id == current_user.user_id,
+                IncidentAssignment.ended_at.is_(None),
             )
         )
     rows = db.execute(query.order_by(Incident.reported_date.desc())).all()

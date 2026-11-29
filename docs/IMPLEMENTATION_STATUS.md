@@ -183,7 +183,6 @@ The containers remain running. FastAPI and Streamlit were stopped cleanly, and t
 - The hash chain is tamper-evident, not immutable. It cannot detect unanchored tail/full deletion or privileged recomputation and has no external anchor, signature, or append-only database policy.
 - PostgreSQL authorization plus MongoDB insertion has no distributed transaction. Security logs remain manual/API/seed records rather than live SIEM ingestion.
 - MongoDB is unauthenticated, although loopback-only for this local demonstration.
-- Assignments have no active/end state, removal, or unassignment. Historical assignment continues to define analyst scope.
 - Audit coverage excludes some system-level administration, including reference-data/user administration.
 - User creation and analyst-profile creation remain two requests, although incomplete analysts receive no analyst permissions.
 - Incident views cap requests at 200 records; audit and security-log requests cap at 1,000. Complete UI pagination is absent.

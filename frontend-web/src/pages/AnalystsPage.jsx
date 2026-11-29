@@ -89,7 +89,9 @@ export default function AnalystsPage() {
         .filter((assignment) => assignment.analyst_id === analyst.user_id)
         .map((assignment) => ({ assignment, incident: incidentsById.get(assignment.incident_id) || null }))
         .sort((left, right) => new Date(right.assignment.assigned_date) - new Date(left.assignment.assigned_date))
-      const activeAssignments = assignmentRecords.filter(({ incident }) => incident && !TERMINAL_STATUSES.has(incident.status))
+      const activeAssignments = assignmentRecords.filter(({ assignment, incident }) => (
+        !assignment.ended_at && incident && !TERMINAL_STATUSES.has(incident.status)
+      ))
       return {
         ...analyst,
         department: usersById.get(analyst.user_id)?.department || null,
@@ -291,7 +293,7 @@ export default function AnalystsPage() {
       <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Roster profiles" value={enrichedAnalysts.length} icon={Users} detail="Attached analyst profiles" />
         <StatCard label="Profile workload" value={workloadTotal} icon={BriefcaseBusiness} tone="blue" detail="Current backend counters" />
-        <StatCard label="Active assignments" value={activeAssignmentCount} icon={Activity} tone="green" detail="Derived from incident status" />
+        <StatCard label="Active assignments" value={activeAssignmentCount} icon={Activity} tone="green" />
         <StatCard label="Awaiting profile" value={eligibleUsers.length} icon={UserCheck} tone={eligibleUsers.length ? 'yellow' : 'cyan'} detail="ANALYST users without profiles" />
       </section>
 

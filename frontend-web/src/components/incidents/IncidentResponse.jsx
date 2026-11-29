@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 
 import Button from '../common/Button'
+import ConfirmDialog from '../common/ConfirmDialog'
 import FormField from '../common/FormField'
 import { ErrorState, LoadingState } from '../common/States'
 import { formatDateTime } from '../../utils/format'
@@ -49,26 +50,39 @@ function RestrictedResponse() {
 
 function Assignments({
   incident,
+  role,
   analysts,
   analystsLoading,
   analystsError,
   busyKey,
   onAssign,
+  onReassign,
+  onUnassign,
   onRetryResources,
 }) {
   const assignments = incident.assignments || []
-  const active = !TERMINAL_STATUSES.has(incident.status)
-  const assignedIds = new Set(assignments.map((assignment) => assignment.analyst_id))
+  const canEdit = role === 'ADMIN' && !TERMINAL_STATUSES.has(incident.status)
+  const assignedIds = new Set(assignments.filter((item) => !item.ended_at).map((item) => item.analyst_id))
   const available = analysts.filter((analyst) => !assignedIds.has(analyst.user_id))
   const [analystId, setAnalystId] = useState('')
   const [assignmentRole, setAssignmentRole] = useState('Primary Analyst')
   const [errors, setErrors] = useState({})
+  const [reassignId, setReassignId] = useState(null)
+  const [unassignTarget, setUnassignTarget] = useState(null)
+  const reassignTarget = assignments.find((item) => item.assignment_id === reassignId && !item.ended_at)
 
   useEffect(() => {
     if (analystId && !available.some((analyst) => String(analyst.user_id) === String(analystId))) {
       setAnalystId('')
     }
   }, [analystId, available])
+
+  const selectReassignment = (assignment) => {
+    setReassignId(assignment?.assignment_id ?? null)
+    setAnalystId('')
+    setAssignmentRole(assignment?.role ?? 'Primary Analyst')
+    setErrors({})
+  }
 
   const submit = async (event) => {
     event.preventDefault()
@@ -78,15 +92,11 @@ function Assignments({
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
-    const succeeded = await onAssign({
-      incident_id: incident.incident_id,
-      analyst_id: Number(analystId),
-      role: assignmentRole.trim(),
-    })
-    if (succeeded) {
-      setAnalystId('')
-      setAssignmentRole('Primary Analyst')
-    }
+    const payload = { analyst_id: Number(analystId), role: assignmentRole.trim() }
+    const succeeded = reassignId === null
+      ? await onAssign({ ...payload, incident_id: incident.incident_id })
+      : await onReassign(reassignId, payload)
+    if (succeeded) selectReassignment(null)
   }
 
   return (
@@ -94,8 +104,8 @@ function Assignments({
       <SectionHeading
         icon={UserCheck}
         title="Analyst assignments"
-        description="Assignment records are permanent case history; the API does not support unassignment."
-        detail={`${assignments.length} assigned`}
+        description="Current assignments and previous handoffs for this incident."
+        detail={`${assignedIds.size} assigned`}
       />
       {assignments.length === 0 ? (
         <div className="px-5 py-8 text-center">
@@ -119,15 +129,35 @@ function Assignments({
               <div className="text-xs text-slate-500 sm:text-right">
                 <p className="font-mono text-[10px] text-slate-600">ASSIGN-{assignment.assignment_id}</p>
                 <p className="mt-1">{formatDateTime(assignment.assigned_date)}</p>
+                {assignment.ended_at && (
+                  <p className="mt-1">Ended {formatDateTime(assignment.ended_at)} by user #{assignment.ended_by}</p>
+                )}
+                {canEdit && !assignment.ended_at && (
+                  <div className="mt-2 flex flex-wrap gap-2 sm:justify-end">
+                    <Button variant="secondary" onClick={() => selectReassignment(assignment)} disabled={Boolean(busyKey) || !available.length}>
+                      Reassign
+                    </Button>
+                    <Button variant="ghost" onClick={() => setUnassignTarget(assignment)} disabled={Boolean(busyKey)}>
+                      Unassign
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {active && (
+      {canEdit && (
         <div className="border-t border-slate-700/60 bg-navy-900/35 p-5">
-          <h3 className="mb-4 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Create assignment</h3>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+              {reassignId === null ? 'Create assignment' : `Replace ${reassignTarget?.analyst_name || 'assignment'}`}
+            </h3>
+            {reassignId !== null && (
+              <Button variant="ghost" disabled={Boolean(busyKey)} onClick={() => selectReassignment(null)}>Cancel reassignment</Button>
+            )}
+          </div>
           {analystsLoading && analysts.length === 0 ? (
             <LoadingState label="Loading analysts..." compact />
           ) : analystsError ? (
@@ -162,18 +192,32 @@ function Assignments({
                 type="submit"
                 icon={Plus}
                 loading={busyKey === 'assignment'}
-                disabled={Boolean(busyKey) && busyKey !== 'assignment'}
+                disabled={Boolean(busyKey) || (reassignId !== null && !reassignTarget)}
                 className="w-full lg:w-auto"
               >
-                Assign
+                {reassignId === null ? 'Assign' : 'Confirm reassignment'}
               </Button>
             </form>
           )}
         </div>
       )}
-      {!active && (
+      {TERMINAL_STATUSES.has(incident.status) && (
         <div className="border-t border-slate-700/60 px-5 py-3 text-xs text-slate-500">Assignments are read-only after resolution.</div>
       )}
+      <ConfirmDialog
+        open={Boolean(unassignTarget)}
+        title="Unassign analyst"
+        message={`${unassignTarget?.analyst_name || 'This analyst'} will lose access to this incident. The assignment will remain in the history.`}
+        confirmLabel="Unassign"
+        loading={busyKey === 'unassignment'}
+        onClose={() => setUnassignTarget(null)}
+        onConfirm={async () => {
+          if (await onUnassign(unassignTarget.assignment_id)) {
+            if (reassignId === unassignTarget.assignment_id) selectReassignment(null)
+            setUnassignTarget(null)
+          }
+        }}
+      />
     </section>
   )
 }
@@ -267,6 +311,8 @@ export default function IncidentResponse({
   resourceErrors,
   busyKey,
   onAssign,
+  onReassign,
+  onUnassign,
   onAddAction,
   onRetryResources,
 }) {
@@ -274,34 +320,18 @@ export default function IncidentResponse({
 
   return (
     <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
-      {role === 'ADMIN' ? (
-        <Assignments
-          incident={incident}
-          analysts={analysts}
-          analystsLoading={resourcesLoading}
-          analystsError={resourceErrors.analysts}
-          busyKey={busyKey}
-          onAssign={onAssign}
-          onRetryResources={onRetryResources}
-        />
-      ) : (
-        <section className="panel">
-          <SectionHeading
-            icon={UserCheck}
-            title="Analyst assignments"
-            description="Assignment context for this incident. Only administrators can create assignments."
-            detail={`${(incident.assignments || []).length} assigned`}
-          />
-          <div className="divide-y divide-slate-800">
-            {(incident.assignments || []).map((assignment) => (
-              <div key={assignment.assignment_id} className="flex items-center justify-between gap-4 px-5 py-4">
-                <div><p className="text-sm font-semibold text-slate-200">{assignment.analyst_name || `Analyst #${assignment.analyst_id}`}</p><p className="mt-1 text-xs text-cyan-400">{assignment.role}</p></div>
-                <p className="text-right text-xs text-slate-500">{formatDateTime(assignment.assigned_date)}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <Assignments
+        incident={incident}
+        role={role}
+        analysts={analysts}
+        analystsLoading={resourcesLoading}
+        analystsError={resourceErrors.analysts}
+        busyKey={busyKey}
+        onAssign={onAssign}
+        onReassign={onReassign}
+        onUnassign={onUnassign}
+        onRetryResources={onRetryResources}
+      />
       <Actions incident={incident} busyKey={busyKey} onAddAction={onAddAction} />
     </div>
   )

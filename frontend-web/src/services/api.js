@@ -109,6 +109,8 @@ export const api = {
     list: async () => (await http.get('/assignments')).data,
     forIncident: async (incidentId) => (await http.get(`/assignments/incident/${incidentId}`)).data,
     create: async (payload) => (await http.post('/assignments', payload)).data,
+    reassign: async (assignmentId, payload) => (await http.post(`/assignments/${assignmentId}/reassign`, payload)).data,
+    unassign: async (assignmentId) => (await http.delete(`/assignments/${assignmentId}`)).data,
   },
   actions: {
     forIncident: async (incidentId) => (await http.get(`/actions/incident/${incidentId}`)).data,

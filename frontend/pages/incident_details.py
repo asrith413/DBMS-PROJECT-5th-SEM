@@ -62,7 +62,8 @@ def _render_status_workflow(api: APIClient, incident: dict[str, Any], role: str)
 def _render_assignments(api: APIClient, incident: dict[str, Any], role: str) -> None:
     incident_id = int(incident["incident_id"])
     assignments = incident.get("assignments") or []
-    st.markdown("#### Assignments")
+    current = {item["assignment_id"]: item for item in assignments if not item.get("ended_at")}
+    st.markdown("#### Assignment history")
     if assignments:
         frame = pd.DataFrame(
             [
@@ -70,27 +71,54 @@ def _render_assignments(api: APIClient, incident: dict[str, Any], role: str) -> 
                     "Analyst": item.get("analyst_name") or f"User #{item.get('analyst_id')}",
                     "Role": item.get("role", ""),
                     "Assigned": format_datetime(item.get("assigned_date")),
+                    "Ended": format_datetime(item.get("ended_at")),
+                    "Ended by user ID": item.get("ended_by"),
                 }
                 for item in assignments
             ]
         )
         st.dataframe(frame, hide_index=True, use_container_width=True)
-    else:
+    if not current:
         st.info("No analyst is assigned to this incident.")
 
     if role != "ADMIN" or incident.get("status") in {"Resolved", "Closed"}:
         return
+    if current:
+        unassign_key = f"incident_unassign_analyst_{incident_id}"
+        reset_invalid_selection(unassign_key, current)
+        with st.expander("Unassign analyst"):
+            with st.form(f"incident_unassign_form_{incident_id}"):
+                unassign_id = st.selectbox(
+                    "Current analyst", list(current),
+                    format_func=lambda value: current[value]["analyst_name"],
+                    key=unassign_key,
+                )
+                st.caption("The analyst will lose access to this incident. The assignment stays in the history.")
+                if st.form_submit_button("Unassign analyst"):
+                    try:
+                        api.unassign(unassign_id)
+                        _refresh("Analyst unassigned.")
+                    except APIError as error:
+                        handle_api_error(error, "Unassignment failed")
     try:
         analysts = api.list_analysts()
     except APIError as error:
         handle_api_error(error, "Unable to load analysts for assignment")
         return
-    assigned_ids = {int(item["analyst_id"]) for item in assignments}
+    assigned_ids = {int(item["analyst_id"]) for item in current.values()}
     available = [item for item in analysts if int(item["user_id"]) not in assigned_ids]
     if not available:
-        st.caption("Every available analyst is already assigned. The API does not support unassignment.")
+        st.caption("Every available analyst is already assigned.")
         return
     analyst_by_id = {int(item["user_id"]): item for item in available}
+    replace_key = f"incident_replace_assignment_{incident_id}"
+    replace_options = [None, *current]
+    reset_invalid_selection(replace_key, replace_options)
+    replace_id = st.selectbox(
+        "Assignment to replace", replace_options,
+        format_func=lambda value: current[value]["analyst_name"] if value is not None else "Create a new assignment",
+        key=replace_key,
+    )
     with st.form(f"incident_assignment_form_{incident_id}"):
         analyst_id = st.selectbox(
             "Assign analyst",
@@ -101,21 +129,23 @@ def _render_assignments(api: APIClient, incident: dict[str, Any], role: str) -> 
                 f"{analyst_by_id[value]['expertise']}"
             ),
         )
-        assignment_role = st.text_input("Assignment role", value="Primary Analyst", max_chars=100)
-        submitted = st.form_submit_button("Create assignment", type="primary")
+        assignment_role = st.text_input(
+            "Assignment role", value=current[replace_id]["role"] if replace_id is not None else "Primary Analyst",
+            max_chars=100, key=f"incident_assignment_role_{incident_id}_{replace_id}",
+        )
+        submitted = st.form_submit_button("Reassign" if replace_id is not None else "Create assignment", type="primary")
     if submitted:
         if len(assignment_role.strip()) < 2:
             st.warning("The assignment role must contain at least 2 characters.")
             return
         try:
-            api.create_assignment(
-                {
-                    "incident_id": incident_id,
-                    "analyst_id": int(analyst_id),
-                    "role": assignment_role.strip(),
-                }
-            )
-            _refresh("Analyst assignment created.")
+            payload = {"analyst_id": int(analyst_id), "role": assignment_role.strip()}
+            if replace_id is None:
+                api.create_assignment({**payload, "incident_id": incident_id})
+                _refresh("Analyst assignment created.")
+            else:
+                api.reassign(replace_id, payload)
+                _refresh("Incident reassigned.")
         except APIError as error:
             handle_api_error(error, "Assignment failed")
 

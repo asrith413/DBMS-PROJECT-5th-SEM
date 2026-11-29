@@ -25,6 +25,8 @@ import { INCIDENT_STATUSES, NEXT_STATUS, TERMINAL_STATUSES } from '../../utils/c
 const auditLabels = {
   INCIDENT_CREATED: 'Incident created',
   INCIDENT_ASSIGNED: 'Analyst assigned',
+  INCIDENT_REASSIGNED: 'Incident reassigned',
+  INCIDENT_UNASSIGNED: 'Analyst unassigned',
   STATUS_CHANGED: 'Status advanced',
   INCIDENT_RESOLVED: 'Incident resolved',
   INCIDENT_UPDATED: 'Incident updated',
@@ -43,6 +45,10 @@ function auditDescription(record) {
       return data.title || 'The case record entered the incident queue.'
     case 'INCIDENT_ASSIGNED':
       return `${data.analyst_name || `Analyst #${data.analyst_id || 'unknown'}`} assigned as ${data.role || 'analyst'}.`
+    case 'INCIDENT_REASSIGNED':
+      return `Case reassigned from analyst #${data.previous_analyst_id} to analyst #${data.analyst_id}.`
+    case 'INCIDENT_UNASSIGNED':
+      return `Analyst #${data.analyst_id} was removed from the case.`
     case 'STATUS_CHANGED':
     case 'INCIDENT_RESOLVED':
       return `${data.old_status || 'Previous state'} to ${data.new_status || 'new state'}`

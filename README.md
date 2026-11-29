@@ -31,7 +31,7 @@ Verified results:
 - Required JWT claims (`sub`, `role`, `iat`, `exp`) with signature and expiry verification.
 - Role-scoped incident visibility and ordered `Open -> Assigned -> Under Investigation -> In Progress -> Resolved -> Closed` workflow.
 - Terminal-incident write protection, with only `Resolved -> Closed` allowed after resolution.
-- Analyst profiles, assignment history, and workflow-maintained workload counts.
+- Analyst profiles, reassignment and unassignment, retained assignment history, and workflow-maintained workload counts.
 - Configurable severity and response/resolution SLA values, explicit SLA state, and preserved historical deadlines.
 - Asset inventory and threat-actor associations with restrictive linked-history deletion.
 - Investigation actions and MongoDB security logs for active assigned incidents.
@@ -81,7 +81,7 @@ Dependencies are defined in [`requirements.txt`](requirements.txt) and [`backend
 | User inventory | Manage | Denied | Denied |
 | Analyst profiles | Manage/list | Own profile only | Denied |
 | Asset inventory/detail | Full | Assigned-incident assets | Denied |
-| Assignments | Create/list all | Own and assigned-incident context | Denied |
+| Assignments | Create, reassign, unassign, and list history | Own current assignments and history for currently assigned incidents | Denied |
 | Actions | Any active incident | Assigned active incidents | Denied |
 | Threat actors | Manage/link | Inventory and assigned-incident links | Denied |
 | Security logs | Organization-wide | Assigned incident, scoped query | Denied |
@@ -117,6 +117,7 @@ Alembic also creates `alembic_version`, which is not an application table.
 |---|---|---|
 | `20261122_0001` | Initial 12-table schema, constraints, defaults, and indexes. | Applied to PostgreSQL |
 | `20261122_0002` | Unique audit `prev_hash` and reverse foreign-key indexes. | Applied to PostgreSQL |
+| `20261129_0003` | Assignment end time and actor, with uniqueness limited to current assignments. | Apply with `alembic upgrade head` |
 
 Revision `20261122_0002` checks for duplicate predecessor hashes before adding the unique constraint. If an older database already contains a fork, migration stops with a repair requirement; it does not rewrite audit history.
 
@@ -240,7 +241,7 @@ After configuring `.env` and starting PostgreSQL and MongoDB:
 ./.venv/bin/python scripts/train_model.py
 ```
 
-`scripts/init_db.py` runs `alembic upgrade head`, applying both revisions. Direct Alembic commands are:
+`scripts/init_db.py` runs `alembic upgrade head`, applying all pending revisions. Direct Alembic commands are:
 
 ```powershell
 Push-Location backend
@@ -330,7 +331,6 @@ Observed results included revision `20261122_0002`, 12 application tables, and b
 - PostgreSQL authorization and MongoDB insertion do not share a distributed transaction.
 - MongoDB is unauthenticated for the local demo, although its host port is loopback-only.
 - Security logs are inserted manually through the API or seed script; there is no live SIEM ingestion.
-- Assignments have no active/end state or unassignment. Historical assignments continue to define analyst access.
 - User and analyst-profile provisioning takes two requests, although an incomplete `ANALYST` receives no analyst permissions.
 - Audit history does not cover every system-level administration operation.
 - Incident views cap a request at 200 records; audit/security-log routes cap at 1,000, and complete UI pagination is absent.

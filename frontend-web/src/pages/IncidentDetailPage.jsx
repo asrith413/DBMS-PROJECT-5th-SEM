@@ -392,6 +392,18 @@ export default function IncidentDetailPage() {
               incident.status === 'Open' ? 'Analyst assigned; incident advanced to Assigned.' : 'Analyst assignment created.',
               { refreshResources: true },
             )}
+            onReassign={(assignmentId, payload) => runMutation(
+              'assignment',
+              () => api.assignments.reassign(assignmentId, payload),
+              'Incident reassigned.',
+              { refreshResources: true },
+            )}
+            onUnassign={(assignmentId) => runMutation(
+              'unassignment',
+              () => api.assignments.unassign(assignmentId),
+              'Analyst unassigned.',
+              { refreshResources: true },
+            )}
             onAddAction={(description) => runMutation(
               'action',
               () => api.actions.create(incidentId, description),
