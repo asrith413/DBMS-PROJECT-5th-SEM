@@ -1,0 +1,354 @@
+================================================================================
+CYBERSECURITY INCIDENT MANAGEMENT SYSTEM (CIMS)
+CODEBASE ANALYSIS & IMPROVEMENT RECOMMENDATIONS
+================================================================================
+Generated: 2026-12-05
+Repository: E:\DBMS PROJECT 5th SEM
+Architecture: Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0) + FastAPI +
+              React 18 / Vite 6 (Primary UI) + Streamlit (Legacy UI)
+================================================================================
+
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+1. Executive Summary
+2. Repository Structure & File Inventory
+3. Backend Architecture Analysis (backend/)
+   3.1. Configuration & Security Settings
+   3.2. Relational Database & Migrations (PostgreSQL 16 + Alembic)
+   3.3. Document Store (MongoDB 8.0)
+   3.4. Authentication, RBAC & Anti-Enumeration
+   3.5. Incident Lifecycle, SLA & Audit Hash-Chain
+   3.6. Machine Learning Severity Advisory
+   3.7. Reporting & CSV Export Hardening
+4. Frontend Architecture Analysis (frontend-web/ & frontend/)
+   4.1. React 18 / Vite 6 Console (frontend-web/)
+   4.2. Legacy Streamlit App (frontend/)
+5. Testing & Quality Assurance Analysis
+6. Prioritized Improvement Recommendations
+   6.1. High Priority (Security & Reliability)
+   6.2. Medium Priority (Performance, Scalability & Architecture)
+   6.3. Low Priority (Developer Experience, ML & Maintainability)
+
+
+================================================================================
+1. EXECUTIVE SUMMARY
+================================================================================
+CIMS is a full-stack Security Operations Center (SOC) incident management
+platform built for a 5th-semester DBMS project. Its codebase demonstrates
+strong engineering discipline for an academic project:
+
+- Strict Third Normal Form (3NF) relational schema in PostgreSQL 16 across 12
+  tables with Alembic migrations, declarative CHECK constraints, and proper
+  ON DELETE RESTRICT / CASCADE semantics.
+- Polyglot persistence pairing PostgreSQL (transactional state & audit ledger)
+  with MongoDB 8.0 (polymorphic security telemetry in cims_logs.security_logs).
+- Tamper-evident SHA-256 audit log chaining serialized via PostgreSQL
+  transactional advisory locks (pg_advisory_xact_lock).
+- Role-Based Access Control (ADMIN, ANALYST, REPORTER) with anti-enumeration
+  404 responses and reporter-level field redaction.
+- Modern React 18 SPA with code splitting (React.lazy), theme switching
+  (Light/Dark mode), Vite API proxying, and Playwright E2E coverage.
+
+At the same time, several production-readiness gaps exist (missing rate
+limiting, no JWT refresh/revocation, unauthenticated MongoDB in compose.yaml,
+in-memory SLA aggregation, unanchored MongoDB regex searches, and a 32-row ML
+dataset), which are detailed in Section 6.
+
+
+================================================================================
+2. REPOSITORY STRUCTURE & FILE INVENTORY
+================================================================================
+Root files:
+- compose.yaml                 : Docker Compose for postgres:16 and mongo:8.0
+- .env / .env.example          : Environment variables (JWT secret, DB URIs, CORS)
+- requirements.txt             : Root Python dependencies
+- README.md                    : Project overview and setup instructions
+- HOW_THE_WEBSITE_WORKS.txt    : End-user walkthrough of the web application
+
+Backend (backend/):
+- app/config.py                : Pydantic BaseSettings with JWT secret validation
+- app/main.py                  : FastAPI app, CORS middleware, 13 routers, health checks
+- app/dependencies.py          : OAuth2 bearer auth & role dependencies
+- app/models/entities.py       : 12 SQLAlchemy 2.0 ORM models + constraints
+- app/database/postgres.py     : SQLAlchemy engine & session dependency
+- app/database/mongodb.py      : PyMongo client, index creation & ping healthcheck
+- app/database/seed.py         : Idempotent demo data seeder
+- app/routers/                 : 13 API routers (auth, users, analysts, incidents,
+                                 incident_types, severity, assets, assignments,
+                                 actions, threat_actors, security_logs,
+                                 audit_logs, reports)
+- app/schemas/                 : 8 Pydantic v2 request/response schema modules
+- app/services/                : 6 domain service modules (audit, auth, incident,
+                                 log, permission, sla)
+- app/ml/                      : TF-IDF + LogisticRegression severity classifier
+- alembic/versions/            : 3 schema migrations (0001..0003)
+- tests/                       : 6 pytest test suites (49 test functions)
+
+Primary Frontend (frontend-web/):
+- vite.config.js               : Vite 6 config with /api -> 127.0.0.1:8000 proxy
+- src/App.jsx                  : Lazy-loaded routes with ProtectedRoute guards
+- src/services/api.js          : Axios client, Bearer injection, 401 auto-logout
+- src/context/                 : AuthContext, ThemeContext, ToastContext
+- src/pages/                   : 11 page views
+- src/components/              : Modular components grouped by domain
+- tests/e2e.mjs                : Playwright E2E browser test suite
+- scripts/capture_report_figures.mjs : Automated screenshot generator
+
+Legacy Frontend (frontend/):
+- app.py, pages/, services/, components/ : Original Streamlit multi-page UI
+
+Scripts & Docs:
+- scripts/                     : init_db.py, seed_data.py, seed_mongodb.py,
+                                 train_model.py
+- docs/                        : Architecture, DBMS analysis, normalization
+                                 tables, security/validation HTML & MD reports
+
+
+================================================================================
+3. BACKEND ARCHITECTURE ANALYSIS (backend/)
+================================================================================
+
+3.1. Configuration & Security Settings
+--------------------------------------
+- backend/app/config.py uses pydantic-settings (Settings) to load .env files
+  and enforces strong JWT_SECRET_KEY validation:
+  * Rejects leading/trailing whitespace.
+  * Requires >= 32 characters and >= 12 distinct characters.
+  * Rejects insecure markers ("change-me", "placeholder", "generate-with", etc.).
+- Default database_url falls back to local demo credentials
+  (cims:cims_password@127.0.0.1:5432/cims) and default cors_origins is
+  "http://localhost:8501".
+
+3.2. Relational Database & Migrations (PostgreSQL 16 + Alembic)
+---------------------------------------------------------------
+- 12 normalized tables in backend/app/models/entities.py:
+  1. users                   6. assets                 11. incident_threat_actors
+  2. analysts                7. incident_assets        12. audit_logs
+  3. incident_types          8. incident_assignment
+  4. severity                9. actions
+  5. incidents              10. threat_actors
+- Migrations:
+  * 20261122_0001_initial_schema.py      : Core 12-table DDL
+  * 20261122_0002_audit_chain_integrity.py : Audit chain uniqueness/integrity
+  * 20261129_0003_assignment_history.py  : Adds ended_at, ended_by, check
+    constraint ck_incident_assignment_assignment_valid_end, and partial unique
+    index uq_incident_assignment_active_analyst (WHERE ended_at IS NULL) to
+    preserve historical analyst handoffs while preventing duplicate active ones.
+- Strong DB-level constraints:
+  * Analyst workload >= 0
+  * Severity response_sla_hours > 0, resolution_sla_hours >= response_sla_hours
+  * Incident resolved_date IS NULL OR resolved_date >= reported_date
+  * ON DELETE RESTRICT on lookup/master tables; ON DELETE CASCADE on owned
+    incident child tables.
+
+3.3. Document Store (MongoDB 8.0)
+---------------------------------
+- backend/app/database/mongodb.py connects with serverSelectionTimeoutMS=2000
+  and initializes indexes on cims_logs.security_logs:
+  * Unique index on log_id
+  * Compound index on (incident_id, timestamp)
+  * Single-field indexes on source, severity, event_type
+- backend/app/services/log_service.py generates UUIDv4 log_id strings and
+  excludes MongoDB internal _id in query projections ({"_id": 0}).
+
+3.4. Authentication, RBAC & Anti-Enumeration
+--------------------------------------------
+- Password hashing: pwdlib PasswordHash.recommended() (Argon2id) in
+  backend/app/services/auth_service.py.
+- JWT: PyJWT HS256 with required claims ("sub", "role", "iat", "exp"),
+  defaulting to 60-minute expiry.
+- Public registration (/auth/register) hardcodes Role.REPORTER, preventing
+  privilege escalation.
+- RBAC (backend/app/dependencies.py & permission_service.py):
+  * AdminUser and AdminOrAnalyst dependencies enforce role membership and
+    verify that ANALYST users have an active analyst_profile.
+  * Anti-enumeration: require_incident_access and require_asset_access return
+    HTTP 404 (not 403) when an analyst queries an unassigned incident or asset.
+  * Redaction: serialize_incident strips assignments, assets, actions, and
+    threat_actors when include_sensitive_details=False (for REPORTER).
+
+3.5. Incident Lifecycle, SLA & Audit Hash-Chain
+-----------------------------------------------
+- State machine (backend/app/services/incident_service.py):
+  Open -> Assigned -> Under Investigation -> In Progress -> Resolved -> Closed.
+  * Moving Open -> Assigned requires an active analyst assignment.
+  * Resolved incidents can only transition to Closed; Closed incidents are
+    immutable.
+  * Resolving an incident acquires row locks (with_for_update) ordered by
+    user_id on active analysts and decrements workload safely (max(0, w - 1)).
+- SLA tracking (backend/app/services/sla_service.py):
+  * Computes response_deadline, resolution_deadline, remaining_resolution_hours,
+    response_breached, resolution_breached, and state ("Active", "Completed",
+    "Breached") dynamically from reported_date and severity SLA hours.
+- Audit chain (backend/app/services/audit_service.py):
+  * Serializes concurrent writers using PostgreSQL transactional advisory lock
+    pg_advisory_xact_lock(0x43494D5341554449), with a Python threading.Lock
+    fallback for SQLite test runs.
+  * Computes H_n = SHA-256(H_{n-1} + canonical_json(...)) with sorted keys and
+    UTC microsecond-precision timestamps.
+  * verify_audit_chain() replays the full chain from GENESIS_HASH ("0" * 64)
+    and identifies first_invalid_log_id on any mismatch.
+
+3.6. Machine Learning Severity Advisory
+---------------------------------------
+- backend/app/ml/classifier.py builds a scikit-learn Pipeline:
+  TfidfVectorizer(ngram_range=(1, 2), min_df=1) + LogisticRegression(max_iter=1000).
+- Trained from backend/app/ml/training_data.csv (33 lines = 32 sample rows)
+  and cached in severity_model.joblib and @lru_cache(maxsize=1).
+- Exposed via POST /incidents/suggest-severity with an explicit disclaimer
+  that the output is advisory only.
+
+3.7. Reporting & CSV Export Hardening
+-------------------------------------
+- backend/app/routers/reports.py provides:
+  * GET /reports/dashboard (Admin-only): aggregates counts by severity, status,
+    type, monthly trend, analyst workload, and SLA breach count.
+  * GET /reports/incidents.csv (Admin-only): streams CSV export while applying
+    spreadsheet_safe() to prefix leading =, +, -, @ characters with a single
+    quote (preventing CSV formula injection in Excel/Sheets).
+
+
+================================================================================
+4. FRONTEND ARCHITECTURE ANALYSIS (frontend-web/ & frontend/)
+================================================================================
+
+4.1. React 18 / Vite 6 Console (frontend-web/)
+----------------------------------------------
+- Routing & Code Splitting: App.jsx lazy-loads all 11 pages under Suspense and
+  guards routes with <ProtectedRoute roles={...}>.
+- API Integration: services/api.js defaults to baseURL '/api' (proxied by Vite
+  to http://127.0.0.1:8000), injects Bearer tokens from sessionStorage, and
+  normalizes FastAPI / Pydantic error arrays into structured CimsApiError
+  objects. On HTTP 401, it clears sessionStorage and dispatches a global
+  'cims:unauthorized' window event listened to by AuthContext.
+- UI & Accessibility:
+  * TailwindCSS + custom CSS variables in index.css supporting Dark Mode and
+    high-contrast Light Mode via ThemeContext (persisted in localStorage).
+  * Recharts visualizations in DashboardCharts.jsx and ReportsCharts.jsx adapt
+    palettes dynamically to the active theme.
+  * Responsive layout across desktop, tablet, and mobile viewports.
+
+4.2. Legacy Streamlit App (frontend/)
+-------------------------------------
+- Preserved original multi-page Streamlit client on port 8501 communicating
+  with the same FastAPI backend.
+
+
+================================================================================
+5. TESTING & QUALITY ASSURANCE ANALYSIS
+================================================================================
+- Backend (backend/tests/):
+  * 6 test modules containing 49 test functions covering auth, RBAC, workflow
+    transitions, concurrency/locking on audit chains, integrity remediation,
+    security remediation, MongoDB log queries, and ML predictions.
+- Frontend E2E (frontend-web/tests/e2e.mjs):
+  * Playwright-core browser automation verifying login validation, invalid token
+    handling, REPORTER/ANALYST/ADMIN workflows, incident creation, ML advisory,
+    asset/actor linking, MongoDB log creation, audit chain verification, and
+    responsive layout overflow checks.
+- Gap: No frontend unit/component tests (e.g., Vitest + React Testing Library).
+
+
+================================================================================
+6. PRIORITIZED IMPROVEMENT RECOMMENDATIONS
+================================================================================
+
+6.1. HIGH PRIORITY (Security & Reliability)
+-------------------------------------------
+1. Add Rate Limiting & Brute-Force Protection on Auth Endpoints
+   - Issue: /auth/login and /auth/register have no request rate limiting or
+     progressive lockout, leaving them vulnerable to credential stuffing.
+   - Fix: Integrate slowapi (or Redis-backed rate limiting) on /auth/login and
+     /auth/register (e.g., 5-10 requests/minute per IP) and consider temporary
+     lockout or exponential backoff on repeated failed logins.
+
+2. Add HTTP Security Headers Middleware in FastAPI
+   - Issue: backend/app/main.py configures CORSMiddleware, but does not attach
+     standard defensive headers to responses.
+   - Fix: Add a Starlette/FastAPI middleware setting:
+     * X-Content-Type-Options: nosniff
+     * X-Frame-Options: DENY
+     * Referrer-Policy: strict-origin-when-cross-origin
+     * Cache-Control: no-store (on authenticated API responses)
+
+3. Enable Authentication for MongoDB & Remove Hardcoded DB Fallback Secrets
+   - Issue: compose.yaml runs mongo:8.0 without root/app credentials, and
+     backend/app/config.py has a hardcoded PostgreSQL password fallback
+     ("cims_password").
+   - Fix: Configure MONGO_INITDB_ROOT_USERNAME / PASSWORD in compose.yaml,
+     require DATABASE_URL and MONGODB_URI explicitly in production environments
+     (settings.environment == "production"), and avoid hardcoded credentials.
+
+4. Implement JWT Refresh Tokens & Token Revocation
+   - Issue: auth_service.py issues a single 60-minute access token with no jti
+     claim or server-side revocation list; logging out only clears browser
+     sessionStorage, leaving a stolen token valid until expiration.
+   - Fix: Add a unique "jti" claim, implement short-lived access tokens (15m) +
+     HttpOnly refresh tokens, and add a token revocation/denylist check (e.g.,
+     via Redis or a revoked_tokens table) on logout or password reset.
+
+6.2. MEDIUM PRIORITY (Performance, Scalability & Architecture)
+--------------------------------------------------------------
+5. Push SLA Breach Aggregation to SQL in reports.py
+   - Issue: dashboard_report() in backend/app/routers/reports.py fetches all
+     Incident rows with joined severity and assignments into Python memory to
+     compute sla_breaches. This will degrade under large incident volumes.
+   - Fix: Compute SLA breaches directly in PostgreSQL using SQL date arithmetic
+     (e.g., reported_date + make_interval(hours => severity.resolution_sla_hours))
+     and a subquery for first assignment timestamp.
+
+6. Replace Unanchored MongoDB Regex Searches with Text Indexes
+   - Issue: search_security_logs() in backend/app/services/log_service.py uses
+     case-insensitive regex across 5 fields ($or), forcing collection scans
+     as log volume grows.
+   - Fix: Create a MongoDB compound text index on (description, source,
+     event_type, source_ip, destination_ip) in initialize_mongodb() and use
+     $text search for keyword queries, keeping exact equality matches for
+     source/severity/event_type filters.
+
+7. Add Proper Pagination Envelopes (Total Count)
+   - Issue: GET /incidents, GET /security-logs, and GET /audit return plain
+     arrays with offset/limit, preventing the UI from knowing total pages or
+     total matching records.
+   - Fix: Return a paginated response schema ({ items, total, limit, offset })
+     or an X-Total-Count header so React tables can render real pagination.
+
+8. Record Security Log Ingestion in Audit Chain / Improve Cross-DB Consistency
+   - Issue: Creating a MongoDB security log (POST /security-logs) does not
+     append an entry to PostgreSQL audit_logs, and has no retry/compensation if
+     MongoDB succeeds while a follow-up step fails.
+   - Fix: Emit an audit_logs entry (e.g., SECURITY_LOG_ADDED with the MongoDB
+     log_id) or adopt an outbox pattern so all investigative evidence additions
+     are covered by the SHA-256 tamper-evident chain.
+
+6.3. LOW PRIORITY (Developer Experience, ML & Maintainability)
+--------------------------------------------------------------
+9. Expand ML Training Dataset & Evaluation Metrics
+   - Issue: backend/app/ml/training_data.csv has only 32 training rows, limiting
+     generalization on real-world SOC descriptions.
+   - Fix: Expand the dataset to several hundred balanced examples, add
+     train/test split evaluation (F1-score, confusion matrix) to
+     scripts/train_model.py, and calibrate probability thresholds.
+
+10. Add Frontend Unit & Component Tests (Vitest)
+    - Issue: frontend-web/ relies solely on Playwright E2E tests; utility
+      functions (normalizeApiError, formatters) and isolated UI components lack
+      fast unit tests.
+    - Fix: Add Vitest + @testing-library/react to frontend-web/devDependencies
+      and add unit tests in CI alongside pytest and Playwright.
+
+11. Containerize Backend & Frontend in compose.yaml
+    - Issue: compose.yaml only runs PostgreSQL and MongoDB; developers must run
+      uvicorn and vite manually.
+    - Fix: Add Dockerfiles for backend/ and frontend-web/ and optional Compose
+      profiles so the entire stack can launch with a single command.
+
+12. Consolidate or Archive the Legacy Streamlit Frontend
+    - Issue: Maintaining both frontend/ (Streamlit) and frontend-web/ (React)
+      doubles UI maintenance effort for new features.
+    - Fix: Once academic evaluation is complete, either archive frontend/ to a
+      legacy branch/folder or clearly mark it deprecated in README.md.
+
+================================================================================
+End of Codebase Analysis & Improvement Recommendations
+================================================================================

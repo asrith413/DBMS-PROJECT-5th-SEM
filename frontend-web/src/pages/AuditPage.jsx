@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileClock } from 'lucide-react'
+import { ArrowRight, FileClock, Link2 } from 'lucide-react'
 
 import AuditFilters from '../components/audit/AuditFilters'
 import AuditLogTable from '../components/audit/AuditLogTable'
@@ -160,6 +160,35 @@ export default function AuditPage() {
           )}
         </div>
       </section>
+
+      {!recordsLoading && !recordsError && records.length > 0 && (
+        <section className="panel mb-5 p-4" aria-label="Hash-chain block preview">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-cyan-400" />
+              <h2 className="font-mono text-xs font-bold uppercase tracking-[0.14em] text-slate-300">
+                Cryptographic Hash-Chain Topology (Latest {Math.min(records.length, 4)} Blocks)
+              </h2>
+            </div>
+            <span className="font-mono text-[11px] text-slate-500">H(n) = SHA-256(H(n-1) + CanonicalJSON)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {[...records].slice(0, 4).reverse().map((block, idx, arr) => (
+              <div key={block.log_id} className="flex items-center gap-2">
+                <div className="rounded border border-slate-700/80 bg-navy-900/90 px-3 py-2 font-mono text-[11px]">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold text-cyan-300">LOG #{block.log_id}</span>
+                    <span className="text-[10px] text-slate-400">{block.action_type}</span>
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-500">prev: {String(block.prev_hash || '').slice(0, 10)}…</p>
+                  <p className="text-[10px] text-emerald-300">hash: {String(block.hash || '').slice(0, 10)}…</p>
+                </div>
+                {idx < arr.length - 1 && <ArrowRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="table-shell">
         <div className="panel-header">

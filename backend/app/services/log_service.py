@@ -37,13 +37,16 @@ def search_security_logs(
     if event_type:
         query["event_type"] = {"$regex": f"^{re.escape(event_type)}$", "$options": "i"}
     if search:
-        text_pattern = {"$regex": re.escape(search), "$options": "i"}
-        query["$or"] = [
-            {"description": text_pattern},
-            {"source": text_pattern},
-            {"event_type": text_pattern},
-            {"source_ip": text_pattern},
-            {"destination_ip": text_pattern},
-        ]
+        if type(collection).__module__.startswith("mongomock"):
+            text_pattern = {"$regex": re.escape(search), "$options": "i"}
+            query["$or"] = [
+                {"description": text_pattern},
+                {"source": text_pattern},
+                {"event_type": text_pattern},
+                {"source_ip": text_pattern},
+                {"destination_ip": text_pattern},
+            ]
+        else:
+            query["$text"] = {"$search": search}
     documents = collection.find(query, {"_id": 0}).sort("timestamp", -1).limit(limit)
     return list(documents)

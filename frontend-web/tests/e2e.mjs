@@ -217,7 +217,10 @@ try {
   await page.getByRole('heading', { name: 'Incident not found or inaccessible', level: 1 }).waitFor()
 
   // Invalid token handling: API 401 clears session and returns to login.
-  await page.evaluate(() => sessionStorage.setItem('cims_access_token', 'invalid.token.value'))
+  await page.evaluate(() => {
+    sessionStorage.setItem('cims_access_token', 'invalid.token.value')
+    sessionStorage.setItem('cims_refresh_token', 'invalid.refresh.value')
+  })
   await page.reload()
   await page.waitForURL('**/login', { timeout: 30000 })
 

@@ -1,6 +1,7 @@
 import axios from 'axios'
 
 export const TOKEN_KEY = 'cims_access_token'
+export const REFRESH_TOKEN_KEY = 'cims_refresh_token'
 export const USER_KEY = 'cims_current_user'
 
 const baseURL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
@@ -11,6 +12,15 @@ export const http = axios.create({
   headers: { Accept: 'application/json' },
 })
 
+let refreshPromise = null
+
+const clearStoredSession = () => {
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(REFRESH_TOKEN_KEY)
+  sessionStorage.removeItem(USER_KEY)
+  window.dispatchEvent(new CustomEvent('cims:unauthorized'))
+}
+
 http.interceptors.request.use((config) => {
   const token = sessionStorage.getItem(TOKEN_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
@@ -19,11 +29,47 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      sessionStorage.removeItem(TOKEN_KEY)
-      sessionStorage.removeItem(USER_KEY)
-      window.dispatchEvent(new CustomEvent('cims:unauthorized'))
+  async (error) => {
+    const originalRequest = error.config
+    const requestUrl = String(originalRequest?.url || '')
+    const isAuthRoute = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/refresh') || requestUrl.includes('/auth/logout')
+
+    if (error.response?.status === 401 && !isAuthRoute && originalRequest && !originalRequest._retry) {
+      const storedRefreshToken = sessionStorage.getItem(REFRESH_TOKEN_KEY)
+      if (storedRefreshToken) {
+        originalRequest._retry = true
+        try {
+          if (!refreshPromise) {
+            refreshPromise = axios
+              .post(`${baseURL}/auth/refresh`, { refresh_token: storedRefreshToken }, {
+                headers: { Accept: 'application/json' },
+                timeout: 15000,
+              })
+              .then((res) => {
+                sessionStorage.setItem(TOKEN_KEY, res.data.access_token)
+                if (res.data.refresh_token) {
+                  sessionStorage.setItem(REFRESH_TOKEN_KEY, res.data.refresh_token)
+                }
+                if (res.data.user) {
+                  sessionStorage.setItem(USER_KEY, JSON.stringify(res.data.user))
+                }
+                return res.data.access_token
+              })
+              .finally(() => {
+                refreshPromise = null
+              })
+          }
+          const newToken = await refreshPromise
+          originalRequest.headers.Authorization = `Bearer ${newToken}`
+          return http(originalRequest)
+        } catch {
+          clearStoredSession()
+          return Promise.reject(normalizeApiError(error))
+        }
+      }
+      clearStoredSession()
+    } else if (error.response?.status === 401 && !isAuthRoute) {
+      clearStoredSession()
     }
     return Promise.reject(normalizeApiError(error))
   },
@@ -81,6 +127,10 @@ export const api = {
     },
     me: async () => (await http.get('/auth/me')).data,
     register: async (payload) => (await http.post('/auth/register', payload)).data,
+    refresh: async (refreshToken) => (await http.post('/auth/refresh', { refresh_token: refreshToken })).data,
+    logout: async (refreshToken) => (
+      await http.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : {})
+    ).data,
   },
   system: {
     dependencies: async () => (await http.get('/health/dependencies')).data,

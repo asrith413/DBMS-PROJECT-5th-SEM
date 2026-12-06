@@ -1,0 +1,399 @@
+================================================================================
+CYBERSECURITY INCIDENT MANAGEMENT SYSTEM (CIMS)
+DBMS PROJECT EVALUATION, VIVA QUESTIONS & DBMS-PERSPECTIVE ANALYSIS
+================================================================================
+Document: DBMS_VIVA_AND_EVALUATION_GUIDE.txt
+Subject: Database Management Systems (5th Semester B.Tech / B.E.)
+Databases: PostgreSQL 16 (Relational Store) + MongoDB 8.0 (Document Store)
+================================================================================
+
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+1. Key DBMS Topics Demonstrated in CIMS
+2. Expected Evaluator Questions & Model Answers (24 Questions)
+   2.1. ER Modeling, Schema & Relationships (Q1 - Q4)
+   2.2. Normalization & Functional Dependencies (Q5 - Q9)
+   2.3. Keys, Constraints & Referential Integrity (Q10 - Q13)
+   2.4. Transactions, Concurrency Control & Locking (Q14 - Q17)
+   2.5. Indexing & Query Optimization (Q18 - Q20)
+   2.6. Polyglot Persistence (SQL vs. NoSQL) & Security (Q21 - Q24)
+3. Live Database Demo Commands (psql & mongosh)
+4. DBMS Subject Gap Analysis: Changes Needed / Recommended
+
+
+================================================================================
+1. KEY DBMS TOPICS DEMONSTRATED IN CIMS
+================================================================================
+During a 5th-semester DBMS evaluation, examiners grade how well your project
+applies core syllabus concepts rather than just UI polish. Here is how CIMS
+maps to every major DBMS unit:
+
+1. ER Modeling & Cardinality:
+   - 1:1 Subtype/Extension : users (1) ---- (0..1) analysts
+   - 1:N Relationships     : users -> incidents, incident_types -> incidents,
+                             severity -> incidents, incidents -> actions,
+                             incidents -> audit_logs
+   - M:N Junctions         : incidents <-> assets (via incident_assets)
+                             incidents <-> analysts (via incident_assignment)
+                             incidents <-> threat_actors (via incident_threat_actors)
+
+2. Relational Algebra & Normalization (1NF -> 2NF -> 3NF -> BCNF):
+   - 12 normalized tables in PostgreSQL 16 (backend/app/models/entities.py).
+   - Zero repeating groups (1NF), zero partial dependencies on composite keys
+     (2NF), zero transitive dependencies (3NF).
+
+3. DDL Constraints & Referential Integrity:
+   - Primary Keys (single-column & composite), Foreign Keys with explicit
+     ON DELETE RESTRICT vs. ON DELETE CASCADE, UNIQUE indexes, partial unique
+     indexes (WHERE ended_at IS NULL), and declarative CHECK constraints.
+
+4. Transaction Management & Concurrency Control (ACID):
+   - Row-level pessimistic locking (SELECT ... FOR UPDATE).
+   - Deadlock avoidance via deterministic lock ordering (order_by(user_id)).
+   - Transaction-scoped PostgreSQL advisory locks (pg_advisory_xact_lock) to
+     serialize SHA-256 audit-chain appends.
+
+5. Indexing & Query Execution:
+   - B-Tree indexes on foreign keys, composite indexes on filter/sort pairs
+     (e.g. (status, reported_date)), partial unique index on active assignments,
+     and MongoDB compound/unique indexes.
+
+6. Polyglot Persistence (Relational + NoSQL):
+   - PostgreSQL for strict ACID transactional state and referential integrity.
+   - MongoDB for high-velocity, schema-flexible JSON security telemetry.
+
+
+================================================================================
+2. EXPECTED EVALUATOR QUESTIONS & MODEL ANSWERS
+================================================================================
+
+--------------------------------------------------------------------------------
+2.1. ER MODELING, SCHEMA & RELATIONSHIPS
+--------------------------------------------------------------------------------
+
+Q1: Walk me through your ER diagram. How many tables do you have and why?
+Answer:
+We have 12 normalized relational tables in PostgreSQL and 1 document collection
+(security_logs) in MongoDB:
+- Identity & Roles: users, analysts
+- Lookup / Policy: incident_types, severity
+- Core Workflow: incidents, actions
+- Inventory & Threat Intel: assets, threat_actors
+- M:N Junctions: incident_assets, incident_assignment, incident_threat_actors
+- Integrity Ledger: audit_logs
+
+Q2: Why is `analysts` a separate table from `users` instead of putting
+    `expertise` and `workload` inside `users`?
+Answer:
+It models a 1:0..1 subtype (ISA / specialization) relationship. Only ANALYST
+users have `expertise` and `workload`; ADMIN and REPORTER users do not. Keeping
+them in `users` would introduce NULLs for non-analysts and mix authentication
+identity with SOC operational state. Separating `analysts` with `user_id` as
+both PK and FK (ON DELETE CASCADE) keeps both tables clean and normalized.
+
+Q3: Explain the Many-to-Many (M:N) relationships in your schema.
+Answer:
+Relational databases cannot represent M:N directly, so we use three junction
+tables:
+1. `incident_assets`: Links `incidents` and `assets` with composite PK
+   `(incident_id, asset_id)` and relationship attribute `impact_type`.
+2. `incident_threat_actors`: Links `incidents` and `threat_actors` with
+   composite PK `(incident_id, actor_id)`.
+3. `incident_assignment`: Links `incidents` and `analysts` using surrogate PK
+   `assignment_id`, plus `role`, `assigned_date`, `ended_at`, and `ended_by`
+   so assignment history and handoffs are preserved.
+
+Q4: Why does `incident_assignment` have a surrogate key `assignment_id` instead
+    of a composite PK `(incident_id, analyst_id)`?
+Answer:
+Because an analyst may be assigned, handed off (`ended_at` set), and later
+re-assigned to the same incident. A composite PK `(incident_id, analyst_id)`
+would forbid repeat historical assignments. Instead, we use `assignment_id` as
+the PK and enforce a partial unique index `uq_incident_assignment_active_analyst`
+on `(incident_id, analyst_id) WHERE ended_at IS NULL`, allowing historical rows
+while preventing duplicate *active* assignments.
+
+--------------------------------------------------------------------------------
+2.2. NORMALIZATION & FUNCTIONAL DEPENDENCIES
+--------------------------------------------------------------------------------
+
+Q5: Prove your schema is in 1NF.
+Answer:
+Every attribute in all 12 tables holds a single atomic scalar value. There are
+no comma-separated lists or arrays (e.g., multiple affected assets or assigned
+analysts are stored as separate rows in `incident_assets` and
+`incident_assignment`, not as delimited strings in `incidents`).
+
+Q6: Prove your schema is in 2NF. Where could a partial dependency happen?
+Answer:
+Partial dependencies only occur with composite candidate keys. In CIMS:
+- 10 tables have single-column PKs, so they are automatically in 2NF.
+- `incident_threat_actors` has composite PK `(incident_id, actor_id)` and zero
+  non-key attributes, so no partial dependency can exist.
+- `incident_assets` has composite PK `(incident_id, asset_id)` and one non-key
+  attribute `impact_type`. `impact_type` (e.g., "Endpoint compromised")
+  depends on the *entire* composite key `{incident_id, asset_id} -> impact_type`,
+  not on `incident_id` alone or `asset_id` alone. Asset attributes like `name`
+  and `ip_address` stay in `assets`.
+
+Q7: Prove your schema is in 3NF. Give concrete examples of transitive
+    dependencies you eliminated.
+Answer:
+In 3NF, no non-prime attribute depends transitively on the primary key via
+another non-prime attribute:
+1. If `incidents` stored `severity_level` and `response_sla_hours`, we would
+   have `incident_id -> severity_level -> response_sla_hours`. Factoring out
+   `severity(severity_id, level, response_sla_hours, resolution_sla_hours)`
+   eliminates this transitive dependency.
+2. Similarly, `incident_types(type_id, name, description)` removes
+   `incident_id -> type_name -> type_description`.
+3. `users` holds `name` and `department` so `actions` and `incidents` don't
+   duplicate performer/reporter details.
+
+Q8: What anomalies (Insertion, Update, Deletion) does your 3NF design prevent?
+Answer:
+- Insertion anomaly: We can add a new `incident_types` or `severity` tier before
+  any incident of that type exists.
+- Update anomaly: Changing an asset's `ip_address` or an SLA hour updates 1 row
+  in `assets` or `severity`, immediately reflected across all joined views.
+- Deletion anomaly: Deleting or closing an incident does not erase the master
+  `assets` or `threat_actors` record.
+
+Q9: Is your schema in BCNF (Boyce-Codd Normal Form)?
+Answer:
+Yes. In every table, every non-trivial functional dependency `X -> Y` has a
+superkey `X` on the left-hand side (every determinant is a candidate key).
+
+--------------------------------------------------------------------------------
+2.3. KEYS, CONSTRAINTS & REFERENTIAL INTEGRITY
+--------------------------------------------------------------------------------
+
+Q10: Explain your choice of `ON DELETE RESTRICT` vs `ON DELETE CASCADE`.
+Answer:
+- `ON DELETE RESTRICT`: Used on master/reference entities (`users`,
+  `incident_types`, `severity`, `assets`, `threat_actors`) and
+  `audit_logs.incident_id` so historical records and audit trails cannot be
+  orphaned or silently wiped by deleting a parent entity.
+- `ON DELETE CASCADE`: Used on incident-owned child tables (`incident_assets`,
+  `incident_assignment`, `actions`, `incident_threat_actors`) and `analysts`
+  (when its parent `users` row is deleted).
+
+Q11: What CHECK constraints are enforced directly by PostgreSQL?
+Answer:
+- `analysts`: `workload >= 0` (`analyst_workload_nonnegative`)
+- `severity`: `response_sla_hours > 0`, `resolution_sla_hours > 0`, and
+  `resolution_sla_hours >= response_sla_hours`
+- `incidents`: `resolved_date IS NULL OR resolved_date >= reported_date`
+- `incident_assignment`: `(ended_at IS NULL AND ended_by IS NULL) OR
+  (ended_at IS NOT NULL AND ended_by IS NOT NULL AND ended_at >= assigned_date)`
+- Domain checks: `role_enum` (`ADMIN`, `ANALYST`, `REPORTER`) and
+  `incident_status_enum` (`Open`, `Assigned`, `Under Investigation`,
+  `In Progress`, `Resolved`, `Closed`).
+
+Q12: How do you enforce uniqueness across the schema?
+Answer:
+Unique constraints on `users.email`, `incident_types.name`, `severity.level`,
+`assets.ip_address`, `threat_actors.alias`, `audit_logs.hash`,
+`audit_logs.prev_hash`, plus the partial unique index
+`uq_incident_assignment_active_analyst` on `(incident_id, analyst_id) WHERE
+ended_at IS NULL`.
+
+Q13: How is referential integrity maintained between PostgreSQL and MongoDB?
+Answer:
+MongoDB cannot enforce a foreign key into PostgreSQL. Therefore, the FastAPI
+service acts as the coordination layer: before inserting a document into
+`cims_logs.security_logs`, FastAPI runs `load_incident_for_update(db,
+incident_id)` in PostgreSQL to lock and verify that the incident exists, is
+active, and is accessible to the user.
+
+--------------------------------------------------------------------------------
+2.4. TRANSACTIONS, CONCURRENCY CONTROL & LOCKING
+--------------------------------------------------------------------------------
+
+Q14: How do you guarantee ACID properties when assigning or resolving an
+     incident?
+Answer:
+All related writes—inserting/updating `incident_assignment`, updating
+`analysts.workload`, transitioning `incidents.status`, and appending to
+`audit_logs`—execute inside a single SQLAlchemy database transaction (`db.commit()`
+at the end, or automatic rollback on any exception/HTTPException).
+
+Q15: What happens if two users modify or write audit logs at the exact same
+     millisecond? How do you prevent race conditions?
+Answer:
+In `audit_service.py`, `create_audit_log()` acquires a PostgreSQL transaction-
+scoped advisory lock:
+  `SELECT pg_advisory_xact_lock(0x43494D5341554449);`
+This serializes audit-chain appends across all concurrent connections until the
+transaction commits or rolls back, preventing two transactions from reading the
+same `prev_hash` and forking the chain. (Plus a `UNIQUE` constraint on
+`prev_hash` enforces it at the DDL level as a second safeguard.)
+
+Q16: How do you prevent deadlocks when multiple analysts are resolved together?
+Answer:
+In `incident_service.py` (`change_incident_status`), when resolving an incident
+with multiple active analysts, we acquire row locks in a deterministic sorted
+order: `.order_by(Analyst.user_id).with_for_update()`. And in `incidents.py`,
+analyst/workload locks are acquired *before* the global audit-chain lock,
+preventing circular wait (deadlock).
+
+Q17: What is the difference between `SELECT ... FOR UPDATE` and optimistic
+     locking? Which do you use?
+Answer:
+CIMS uses pessimistic row-level locking (`with_for_update(of=Incident)` and
+`with_for_update()`) on state transitions, assignments, and workload updates so
+concurrent writers wait rather than failing mid-transaction.
+
+--------------------------------------------------------------------------------
+2.5. INDEXING & QUERY OPTIMIZATION
+--------------------------------------------------------------------------------
+
+Q18: What indexes did you create, and why?
+Answer:
+- Foreign key indexes on `incidents(type_id, severity_id, reported_by)`,
+  `incident_assets(asset_id)`, `incident_assignment(incident_id, analyst_id,
+  ended_by)`, `actions(incident_id, performed_by)`,
+  `incident_threat_actors(actor_id)`, and `audit_logs(incident_id,
+  performed_by)` to accelerate JOINs and reverse lookups.
+- Composite indexes for common filter+sort queries:
+  `ix_incidents_status_reported_date (status, reported_date)`,
+  `ix_assignment_incident_date (incident_id, assigned_date)`,
+  `ix_actions_incident_date (incident_id, action_date)`,
+  `ix_audit_logs_timestamp_id (timestamp, log_id)`.
+- Partial unique index `uq_incident_assignment_active_analyst` (`WHERE ended_at
+  IS NULL`) for fast active-assignment checks.
+
+Q19: How do you avoid SQL injection in dynamic search queries?
+Answer:
+All queries use SQLAlchemy parameterized bind variables—never string
+concatenation. For `ILIKE` search in `incidents.py`, we also escape `LIKE`
+wildcards (`\`, `%`, `_`) so user input cannot trigger wildcard amplification.
+
+Q20: How does `EXPLAIN ANALYZE` help verify your indexes?
+Answer:
+Running `EXPLAIN ANALYZE` on filtered incident queries in `psql` shows Index
+Scan / Bitmap Index Scan on `ix_incidents_status_reported_date` rather than a
+Sequential Scan once table size grows.
+
+--------------------------------------------------------------------------------
+2.6. POLYGLOT PERSISTENCE (SQL VS. NOSQL) & SECURITY
+--------------------------------------------------------------------------------
+
+Q21: Why did you use BOTH PostgreSQL and MongoDB instead of just one database?
+Answer:
+- PostgreSQL excels at structured relational entities, strict 3NF schemas,
+  complex multi-table JOINs, ACID transactions, and ordered audit chaining.
+- MongoDB excels at semi-structured, polymorphic security telemetry
+  (`security_logs`) where different log sources (EDR, firewall, proxy) carry
+  arbitrary nested `metadata` fields without forcing schema migrations.
+
+Q22: How does your SHA-256 audit hash chain detect tampering?
+Answer:
+Each row stores `hash = SHA-256(prev_hash + canonical_json(incident_id,
+performed_by, action_type, action_data, timestamp))`. Changing even 1 character
+in any historical row changes its recomputed hash, breaking the link to the
+next row's `prev_hash`. `GET /audit/verify` checks the entire chain from
+`GENESIS_HASH` (`64` zeros) and pinpoints `first_invalid_log_id`.
+
+Q23: Why do you return HTTP 404 instead of HTTP 403 when an Analyst queries an
+     unassigned incident?
+Answer:
+Returning 403 confirms to an unauthorized user that the incident ID exists.
+Returning 404 prevents ID enumeration attacks.
+
+Q24: How do you protect user passwords and CSV exports?
+Answer:
+- Passwords use Argon2id (`pwdlib`) with per-password random salts; plaintext is
+  never stored or logged.
+- CSV exports (`GET /reports/incidents.csv`) escape leading `=`, `+`, `-`, `@`
+  with a leading quote (`'`) to prevent spreadsheet formula injection.
+
+
+================================================================================
+3. LIVE DATABASE DEMO COMMANDS (psql & mongosh)
+================================================================================
+Run these during your viva if the examiner asks to see the databases directly:
+
+# 1. PostgreSQL: List all 12 tables + inspect schema & constraints
+docker exec -it cims-demo-postgres-1 psql -U cims -d cims -c "\dt"
+docker exec -it cims-demo-postgres-1 psql -U cims -d cims -c "\d incidents"
+docker exec -it cims-demo-postgres-1 psql -U cims -d cims -c "\d severity"
+
+# 2. PostgreSQL: Show 3-table JOIN query
+docker exec -it cims-demo-postgres-1 psql -U cims -d cims -c "
+SELECT i.incident_id, i.title, it.name AS type, s.level AS severity, i.status
+FROM incidents i
+JOIN incident_types it ON it.type_id = i.type_id
+JOIN severity s ON s.severity_id = i.severity_id
+ORDER BY i.incident_id;"
+
+# 3. PostgreSQL: Inspect SHA-256 audit hash chain links
+docker exec -it cims-demo-postgres-1 psql -U cims -d cims -c "
+SELECT log_id, action_type, LEFT(prev_hash, 12) AS prev, LEFT(hash, 12) AS curr
+FROM audit_logs ORDER BY log_id LIMIT 6;"
+
+# 4. MongoDB: Inspect collections, indexes & sample telemetry document
+docker exec -it cims-demo-mongodb-1 mongosh cims_logs --eval "
+printjson({
+  collections: db.getCollectionNames(),
+  count: db.security_logs.countDocuments(),
+  indexes: db.security_logs.getIndexes(),
+  sample: db.security_logs.findOne({}, {_id: 0})
+})"
+
+
+================================================================================
+4. DBMS SUBJECT GAP ANALYSIS: CHANGES NEEDED / RECOMMENDED
+================================================================================
+Reviewing the codebase strictly as a 5th-semester DBMS project, here are the
+specific database-level improvements you should consider before final viva:
+
+1. [CRITICAL - DO BEFORE DEMO] Apply Pending Alembic Migration `0003`
+   - Current State: Live PostgreSQL is at revision `20261122_0002`, while the
+     ORM models and routers already query `incident_assignment.ended_at` and
+     `ended_by` from migration `20261129_0003` (causing HTTP 500 for analysts).
+   - Fix: Run `alembic upgrade head` in `backend/`.
+
+2. [HIGH DBMS VALUE] Add a PostgreSQL Immutability Trigger on `audit_logs`
+   - Current Gap: `audit_logs` immutability is only *verified* by application
+     code (`verify_audit_chain`), not *enforced* by PostgreSQL itself. A direct
+     SQL `UPDATE` or `DELETE` in `psql` currently succeeds.
+   - DBMS Improvement: Add a `BEFORE UPDATE OR DELETE` PL/pgSQL trigger on
+     `audit_logs` that raises an exception (`RAISE EXCEPTION 'audit_logs is
+     append-only'`). Evaluators love seeing real SQL triggers!
+
+3. [HIGH DBMS VALUE] Create PostgreSQL `VIEW`s for Reporting & Joined Views
+   - Current Gap: All multi-table joins are built dynamically in SQLAlchemy
+     Python code; there are no stored SQL `VIEW`s in the database.
+   - DBMS Improvement: Create 2-3 views in an Alembic migration (e.g.,
+     `v_incident_overview`, `v_active_assignments`, `v_sla_status`) so you can
+     demonstrate `SELECT * FROM v_incident_overview;` directly in `psql`.
+
+4. [MEDIUM DBMS VALUE] Move SLA Breach Aggregation from Python to SQL
+   - Current Gap: `dashboard_report()` in `backend/app/routers/reports.py`
+     loads all `Incident` rows into Python memory to count SLA breaches.
+   - DBMS Improvement: Compute SLA breaches directly in PostgreSQL using SQL
+     interval arithmetic (`reported_date + make_interval(hours => ...)`).
+
+5. [MEDIUM DBMS VALUE] Add MongoDB `$text` Index for Security Log Search
+   - Current Gap: `search_security_logs()` in `backend/app/services/log_service.py`
+     uses unanchored `$regex` across 5 fields (`$or`), causing collection scans.
+   - DBMS Improvement: Create a MongoDB compound text index in `mongodb.py` and
+     use `$text` search for keyword queries.
+
+6. [OPTIONAL / RUBRIC-DEPENDENT] Stored Procedure / PL/pgSQL Function
+   - Current Gap: All transactional workflows are in Python services rather than
+     PL/pgSQL stored procedures.
+   - DBMS Improvement: Only needed if your DBMS lab rubric explicitly requires
+     at least one stored procedure/function (e.g., a PostgreSQL function to
+     compute SLA status or verify audit chain integrity inside the DB).
+
+7. [DOC SYNC] Minor Update in `docs/DATABASE_DESIGN.md`
+   - Line 41 of `docs/DATABASE_DESIGN.md` still states: "A given analyst can be
+     linked to an incident only once". After migration `20261129_0003`, an
+     analyst can be re-assigned after a handoff (`ended_at IS NOT NULL`); only
+     one *active* assignment per analyst per incident is enforced.
+
+================================================================================
+End of Document - DBMS_VIVA_AND_EVALUATION_GUIDE.txt
+================================================================================

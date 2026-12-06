@@ -38,9 +38,10 @@ PostgreSQL is the authoritative store for users, incidents, workflow state, asse
 - Analyst workload cannot be negative. A resolution date cannot precede its report date.
 - Enum checks constrain roles and lifecycle statuses. `Assigned` is included because it is required by the specified Stage 3 workflow.
 - Composite primary keys prevent duplicate asset and threat-actor links.
-- A given analyst can be linked to an incident only once; other analysts may subsequently be added, retaining assignment history.
+- A given analyst can only have one *active* assignment (`ended_at IS NULL`) per incident via partial unique index `uq_incident_assignment_active_analyst`, while historical handoffs (`ended_at IS NOT NULL`) allow subsequent re-assignments.
 - Search and join columns such as email, role, incident status/date/title, foreign keys, asset attributes, action date, and audit timestamp are indexed.
 - Deleting referenced users, severities, types, analysts, assets, and threat actors is restricted where history would otherwise be lost. Incident-owned junction rows/actions use cascading deletion, while audit records restrict incident deletion.
+- PostgreSQL enforces append-only immutability on `audit_logs` via trigger `trg_audit_logs_immutable` (`BEFORE UPDATE OR DELETE`), and provides SQL views (`v_incident_overview`, `v_active_assignments`, `v_sla_breach_report`) and stored function `fn_incident_sla_breached(incident_id)`.
 
 ## Normalization
 

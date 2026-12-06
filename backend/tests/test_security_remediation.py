@@ -345,3 +345,120 @@ def test_reporter_incident_detail_hides_sensitive_relations(
     assert body["assets"] == []
     assert body["actions"] == []
     assert body["threat_actors"] == []
+
+
+def test_production_settings_reject_default_credentials_and_localhost_cors():
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_JWT_SECRET,
+            database_url="postgresql+psycopg://cims:cims_password@db.example.com:5432/cims",
+            mongodb_uri="mongodb://user:pass@mongo.example.com:27017",
+            cors_origins="https://soc.example.com",
+            _env_file=None,
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_JWT_SECRET,
+            database_url="postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+            mongodb_uri="mongodb://mongo.example.com:27017",
+            cors_origins="https://soc.example.com",
+            _env_file=None,
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            jwt_secret_key=STRONG_JWT_SECRET,
+            database_url="postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+            mongodb_uri="mongodb://user:pass@mongo.example.com:27017",
+            cors_origins="http://localhost:5173",
+            _env_file=None,
+        )
+
+    valid_prod = Settings(
+        environment="production",
+        jwt_secret_key=STRONG_JWT_SECRET,
+        database_url="postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+        mongodb_uri="mongodb://user:pass@mongo.example.com:27017/cims_logs?authSource=admin",
+        cors_origins="https://soc.example.com",
+        _env_file=None,
+    )
+    assert valid_prod.environment == "production"
+
+
+def test_http_security_headers_present_on_responses(context):
+    response = context["client"].get("/health/live")
+
+    assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_login_rate_limiter_blocks_excessive_attempts(context):
+    client = context["client"]
+    for _ in range(settings.auth_rate_limit_login_per_minute):
+        resp = client.post(
+            "/auth/login",
+            data={"username": context["admin"].email, "password": "wrong-password"},
+        )
+        assert resp.status_code == 401
+
+    blocked = client.post(
+        "/auth/login",
+        data={"username": context["admin"].email, "password": "wrong-password"},
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+
+def test_refresh_token_rotation_and_logout_revocation(context):
+    client = context["client"]
+    login_resp = client.post(
+        "/auth/login",
+        data={"username": context["admin"].email, "password": TEST_PASSWORD},
+    )
+    assert login_resp.status_code == 200, login_resp.text
+    tokens = login_resp.json()
+    access_token = tokens["access_token"]
+    refresh_token = tokens["refresh_token"]
+
+    # Refresh token cannot be used as a Bearer access token.
+    as_access = client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {refresh_token}"}
+    )
+    assert as_access.status_code == 401
+
+    # Refresh rotates tokens and invalidates the previous refresh token.
+    refresh_resp = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+    assert refresh_resp.status_code == 200, refresh_resp.text
+    rotated = refresh_resp.json()
+    assert rotated["access_token"] != access_token
+    assert rotated["refresh_token"] != refresh_token
+
+    reused_old_refresh = client.post(
+        "/auth/refresh", json={"refresh_token": refresh_token}
+    )
+    assert reused_old_refresh.status_code == 401
+
+    # Logout revokes both the active access token and the rotated refresh token.
+    logout_resp = client.post(
+        "/auth/logout",
+        headers={"Authorization": f"Bearer {rotated['access_token']}"},
+        json={"refresh_token": rotated["refresh_token"]},
+    )
+    assert logout_resp.status_code == 200
+
+    after_logout_me = client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {rotated['access_token']}"}
+    )
+    assert after_logout_me.status_code == 401
+
+    after_logout_refresh = client.post(
+        "/auth/refresh", json={"refresh_token": rotated["refresh_token"]}
+    )
+    assert after_logout_refresh.status_code == 401

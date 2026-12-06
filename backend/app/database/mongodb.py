@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Any
 
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING, MongoClient, TEXT
 from pymongo.collection import Collection
 
 from app.config import settings
@@ -23,6 +23,16 @@ def initialize_mongodb() -> None:
     collection.create_index([("source", ASCENDING)])
     collection.create_index([("severity", ASCENDING)])
     collection.create_index([("event_type", ASCENDING)])
+    collection.create_index(
+        [
+            ("description", TEXT),
+            ("source", TEXT),
+            ("event_type", TEXT),
+            ("source_ip", TEXT),
+            ("destination_ip", TEXT),
+        ],
+        name="ix_security_logs_text",
+    )
 
 
 def check_mongodb_connection() -> bool:

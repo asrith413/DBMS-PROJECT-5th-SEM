@@ -4,9 +4,9 @@
 
 :root {
   color-scheme: dark;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #040b14;
-  color: #dbeafe;
+  font-family: "IBM Plex Sans", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background: #090b0f;
+  color: #e2e8f0;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -15,10 +15,15 @@
   box-sizing: border-box;
 }
 
+h1, h2, h3 {
+  font-family: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  letter-spacing: -0.02em;
+}
+
 html {
   min-width: 320px;
   min-height: 100%;
-  background: #040b14;
+  background: #090b0f;
   overflow-x: hidden;
 }
 
@@ -28,10 +33,11 @@ body {
   margin: 0;
   overflow-x: hidden;
   background:
-    linear-gradient(rgba(17, 36, 59, 0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(17, 36, 59, 0.12) 1px, transparent 1px),
-    #040b14;
-  background-size: 44px 44px;
+    radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.05), transparent 36%),
+    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    #090b0f;
+  background-size: auto, 28px 28px, 28px 28px, auto;
 }
 
 #root {
@@ -55,7 +61,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid #22d3ee;
+  outline: 2px solid #f59e0b;
   outline-offset: 2px;
 }
 
@@ -65,38 +71,38 @@ textarea {
 }
 
 ::-webkit-scrollbar-track {
-  background: #07111f;
+  background: #0f131a;
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid #07111f;
+  border: 2px solid #0f131a;
   border-radius: 999px;
-  background: #29435f;
+  background: #2d3748;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #365778;
+  background: #4a5568;
 }
 
 @layer components {
   .panel {
-    @apply rounded-xl border border-slate-700/70 bg-navy-850/95 shadow-panel;
+    @apply relative rounded-md border border-slate-700/70 bg-navy-850/95 shadow-panel;
   }
 
   .panel-header {
-    @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/60 px-5 py-4;
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/60 px-5 py-3.5;
   }
 
   .field-label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-400;
+    @apply mb-1.5 block font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400;
   }
 
   .field-input {
-    @apply w-full rounded-lg border border-slate-600 bg-navy-900 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply w-full rounded-md border border-slate-600 bg-navy-900 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/15 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .table-shell {
-    @apply max-w-full min-w-0 overflow-hidden rounded-xl border border-slate-700/70 bg-navy-850/95;
+    @apply max-w-full min-w-0 overflow-hidden rounded-md border border-slate-700/70 bg-navy-850/95;
   }
 
   .table-shell .overflow-x-auto {

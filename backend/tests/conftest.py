@@ -20,7 +20,8 @@ from app.main import app
 from app.models import Analyst, Asset, Incident, IncidentStatus, IncidentType, Role, Severity, User
 from app.models.base import Base
 from app.services.audit_service import create_audit_log
-from app.services.auth_service import hash_password
+from app.services.auth_service import clear_revoked_tokens, hash_password
+from app.services.rate_limiter import reset_rate_limiter
 
 
 TEST_PASSWORD = "TestPassword123!"
@@ -28,6 +29,8 @@ TEST_PASSWORD = "TestPassword123!"
 
 @pytest.fixture()
 def context():
+    reset_rate_limiter()
+    clear_revoked_tokens()
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -128,6 +131,8 @@ def context():
         }
 
     app.dependency_overrides.clear()
+    reset_rate_limiter()
+    clear_revoked_tokens()
     db.close()
     Base.metadata.drop_all(engine)
     engine.dispose()

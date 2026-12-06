@@ -14,8 +14,17 @@ class RegistrationRequest(RequestModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     user: UserRead
+
+
+class RefreshRequest(RequestModel):
+    refresh_token: str = Field(min_length=10)
+
+
+class LogoutRequest(RequestModel):
+    refresh_token: str | None = Field(default=None, min_length=10)
 
 
 class TokenPayload(BaseModel):

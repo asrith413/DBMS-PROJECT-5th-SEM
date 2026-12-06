@@ -4,13 +4,20 @@ from enum import Enum
 
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
-from sqlalchemy import extract, func, select
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy import extract, func, select, text
 
 from app.dependencies import AdminUser, DatabaseSession
-from app.models import Analyst, Incident, IncidentStatus, IncidentType, Severity, User
+from app.models import (
+    Analyst,
+    Incident,
+    IncidentAssignment,
+    IncidentStatus,
+    IncidentType,
+    Severity,
+    User,
+)
 from app.schemas.reports import CountByLabel, DashboardReport
-from app.services.sla_service import calculate_sla_status
+from app.services.sla_service import as_utc
 
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
@@ -49,12 +56,49 @@ def dashboard_report(_: AdminUser, db: DatabaseSession) -> DashboardReport:
     ) or 0
     analyst_count = db.scalar(select(func.count()).select_from(Analyst)) or 0
 
-    incident_rows = db.scalars(
-        select(Incident).options(
-            joinedload(Incident.severity), selectinload(Incident.assignments)
+    if db.get_bind().dialect.name == "postgresql":
+        breach_count = (
+            db.scalar(
+                text("SELECT COUNT(*) FROM v_sla_breach_report WHERE sla_breached = TRUE")
+            )
+            or 0
         )
-    ).all()
-    breach_count = sum(bool(calculate_sla_status(item)["sla_breached"]) for item in incident_rows)
+    else:
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        first_assign_sq = (
+            select(
+                IncidentAssignment.incident_id,
+                func.min(IncidentAssignment.assigned_date).label("first_assigned_at"),
+            )
+            .group_by(IncidentAssignment.incident_id)
+            .subquery()
+        )
+        sla_rows = db.execute(
+            select(
+                Incident.reported_date,
+                Incident.resolved_date,
+                Severity.response_sla_hours,
+                Severity.resolution_sla_hours,
+                first_assign_sq.c.first_assigned_at,
+            )
+            .join(Severity, Incident.severity_id == Severity.severity_id)
+            .outerjoin(
+                first_assign_sq, first_assign_sq.c.incident_id == Incident.incident_id
+            )
+        ).all()
+        breach_count = sum(
+            (
+                as_utc(first_assigned_at or now)
+                > as_utc(reported_date) + timedelta(hours=response_sla_hours)
+            )
+            or (
+                as_utc(resolved_date or now)
+                > as_utc(reported_date) + timedelta(hours=resolution_sla_hours)
+            )
+            for reported_date, resolved_date, response_sla_hours, resolution_sla_hours, first_assigned_at in sla_rows
+        )
 
     by_severity = label_counts(
         db,

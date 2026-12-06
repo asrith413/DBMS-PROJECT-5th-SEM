@@ -106,41 +106,43 @@ export default function LoginPage() {
           </div>
 
           <div className="max-w-2xl py-16">
-            <p className="mb-5 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.24em] text-cyan-400">
+            <p className="mb-5 flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[0.22em] text-cyan-400">
               <span className="h-px w-8 bg-cyan-400/70" />
-              Incident command workspace
+              Tactical SOC &amp; Forensic Ledger
             </p>
-            <h1 className="max-w-xl text-4xl font-bold leading-[1.1] tracking-[-0.035em] text-white xl:text-6xl">
-              Coordinate response. Preserve every decision.
+            <h1 className="max-w-xl font-display text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-white xl:text-6xl">
+              Coordinate response. Prove every action.
             </h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-slate-400 xl:text-lg xl:leading-8">
-              A role-aware workspace for incident triage, SLA oversight, investigation activity, and audit continuity.
+              A polyglot incident command platform combining ACID relational integrity in PostgreSQL 16, high-velocity telemetry in MongoDB 8.0, and SHA-256 audit chaining.
             </p>
 
-            <div className="mt-10 max-w-xl overflow-hidden rounded-2xl border border-slate-700/60 bg-navy-900/65 shadow-2xl shadow-black/20 backdrop-blur">
-              <div className="flex items-center justify-between border-b border-slate-700/60 px-5 py-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+            <div className="mt-10 max-w-xl overflow-hidden rounded-md border border-slate-700/70 bg-navy-900/80 shadow-2xl shadow-black/30 backdrop-blur">
+              <div className="flex items-center justify-between border-b border-slate-700/60 px-5 py-3">
+                <div className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-300">
                   <Fingerprint className="h-4 w-4 text-cyan-400" />
-                  Controlled access
+                  Polyglot DBMS Architecture
                 </div>
-                <div className="flex gap-1.5" aria-hidden="true">
-                  <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
-                  <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
-                </div>
+                <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  3NF // ACID + BSON
+                </span>
               </div>
-              <div className="grid grid-cols-3 divide-x divide-slate-700/50 px-2 py-5">
-                <div className="px-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Access</p>
-                  <p className="mt-2 text-sm font-semibold text-slate-200">Role scoped</p>
+              <div className="grid grid-cols-2 divide-x divide-y divide-slate-700/50 sm:grid-cols-4 sm:divide-y-0">
+                <div className="px-4 py-4">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Relational</p>
+                  <p className="mt-1.5 font-mono text-xs font-semibold text-slate-200">PostgreSQL 16</p>
                 </div>
-                <div className="px-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Session</p>
-                  <p className="mt-2 text-sm font-semibold text-slate-200">Tab scoped</p>
+                <div className="px-4 py-4">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Telemetry</p>
+                  <p className="mt-1.5 font-mono text-xs font-semibold text-slate-200">MongoDB 8.0</p>
                 </div>
-                <div className="px-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Records</p>
-                  <p className="mt-2 text-sm font-semibold text-slate-200">Audit linked</p>
+                <div className="px-4 py-4">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Integrity</p>
+                  <p className="mt-1.5 font-mono text-xs font-semibold text-slate-200">SHA-256 Chain</p>
+                </div>
+                <div className="px-4 py-4">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Auth</p>
+                  <p className="mt-1.5 font-mono text-xs font-semibold text-slate-200">Argon2id + JWT</p>
                 </div>
               </div>
             </div>
@@ -172,7 +174,7 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} noValidate className="rounded-2xl border border-slate-700/70 bg-navy-850/90 p-5 shadow-2xl shadow-black/25 backdrop-blur sm:p-7">
+            <form onSubmit={handleSubmit} noValidate className="rounded-md border border-slate-700/70 bg-navy-850/95 p-5 shadow-2xl shadow-black/30 backdrop-blur sm:p-7">
               {requestError && (
                 <div className="mb-5 flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/[0.08] p-3.5 text-sm text-red-200" role="alert" aria-live="polite">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 
-import { api, TOKEN_KEY, USER_KEY } from '../services/api'
+import { api, REFRESH_TOKEN_KEY, TOKEN_KEY, USER_KEY } from '../services/api'
 
 const AuthContext = createContext(null)
 
@@ -20,6 +20,7 @@ export function AuthProvider({ children }) {
 
   const clearSession = () => {
     sessionStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(REFRESH_TOKEN_KEY)
     sessionStorage.removeItem(USER_KEY)
     setToken(null)
     setUser(null)
@@ -58,11 +59,27 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     const result = await api.auth.login(email, password)
     sessionStorage.setItem(TOKEN_KEY, result.access_token)
+    if (result.refresh_token) {
+      sessionStorage.setItem(REFRESH_TOKEN_KEY, result.refresh_token)
+    }
     sessionStorage.setItem(USER_KEY, JSON.stringify(result.user))
     setUser(result.user)
     setToken(result.access_token)
     setLoading(false)
     return result.user
+  }
+
+  const logout = async () => {
+    const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_KEY)
+    try {
+      if (sessionStorage.getItem(TOKEN_KEY)) {
+        await api.auth.logout(refreshToken)
+      }
+    } catch {
+      // Best-effort server revocation; always clear local session.
+    } finally {
+      clearSession()
+    }
   }
 
   const refreshUser = async () => {
@@ -78,7 +95,7 @@ export function AuthProvider({ children }) {
     loading,
     isAuthenticated: Boolean(token && user),
     login,
-    logout: clearSession,
+    logout,
     refreshUser,
   }), [user, token, loading])
 

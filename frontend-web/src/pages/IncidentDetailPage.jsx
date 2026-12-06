@@ -23,6 +23,7 @@ import IncidentResponse from '../components/incidents/IncidentResponse'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { api } from '../services/api'
+import { INCIDENT_STATUSES } from '../utils/constants'
 import { formatDateTime, formatHours } from '../utils/format'
 
 const emptyResources = () => ({
@@ -325,6 +326,41 @@ export default function IncidentDetailPage() {
           <div className="bg-navy-900/70 px-4 py-3"><p className="text-[10px] uppercase tracking-wider text-slate-600">Reporter</p><p className="mt-1 truncate text-xs text-slate-300">{incident.reporter?.name} | {incident.reporter?.email}</p></div>
           <div className="bg-navy-900/70 px-4 py-3"><p className="text-[10px] uppercase tracking-wider text-slate-600">Response deadline</p><p className="mt-1 text-xs text-slate-300">{formatDateTime(sla.response_deadline)}</p></div>
           <div className="bg-navy-900/70 px-4 py-3"><p className="text-[10px] uppercase tracking-wider text-slate-600">Resolution deadline</p><p className="mt-1 text-xs text-slate-300">{formatDateTime(sla.resolution_deadline)}</p></div>
+        </div>
+      </section>
+
+      <section className="panel mb-5 px-4 py-3.5" aria-label="Incident lifecycle pipeline">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            Lifecycle State Machine
+          </p>
+          <span className="font-mono text-[11px] text-slate-400">
+            Stage {Math.max(1, INCIDENT_STATUSES.indexOf(incident.status) + 1)} / {INCIDENT_STATUSES.length}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {INCIDENT_STATUSES.map((stage, index) => {
+            const currentIndex = INCIDENT_STATUSES.indexOf(incident.status)
+            const done = index < currentIndex || (incident.status === 'Closed' && index === currentIndex)
+            const active = index === currentIndex && !done
+            return (
+              <div
+                key={stage}
+                className={`flex items-center gap-2 rounded border px-2.5 py-2 font-mono text-[11px] ${
+                  done
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                    : active
+                      ? 'border-cyan-400/50 bg-cyan-400/10 font-semibold text-cyan-300'
+                      : 'border-slate-700/60 bg-navy-900/60 text-slate-500'
+                }`}
+              >
+                <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-current/40 text-[10px]">
+                  {index + 1}
+                </span>
+                <span className="truncate">{stage}</span>
+              </div>
+            )
+          })}
         </div>
       </section>
 

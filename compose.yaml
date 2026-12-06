@@ -21,6 +21,10 @@ services:
 
   mongodb:
     image: mongo:8.0
+    # For production deployments (with a fresh volume), enable MongoDB authentication:
+    # environment:
+    #   MONGO_INITDB_ROOT_USERNAME: cims_mongo_admin
+    #   MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set a strong MongoDB password}
     ports:
       - "127.0.0.1:27017:27017"
     volumes:

@@ -247,6 +247,16 @@ export default function DashboardPage() {
     })
   }
 
+  const slaBreaches = asCount(summary.sla_breaches)
+  const slaCompliance = total > 0 ? Math.max(0, Math.round(((total - slaBreaches) / total) * 100)) : 100
+  const criticalCount = asCount(summary.critical_incidents)
+  const postureLabel = criticalCount > 0 ? 'CRITICAL' : slaBreaches > 0 ? 'ELEVATED' : 'GUARDED'
+  const postureBadge = criticalCount > 0
+    ? 'border-red-500/40 bg-red-500/10 text-red-300'
+    : slaBreaches > 0
+      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+      : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+
   return (
     <div>
       <PageHeader
@@ -257,8 +267,8 @@ export default function DashboardPage() {
           <div className="flex items-center gap-3">
             {lastUpdated && (
               <div className="hidden text-right sm:block">
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600">Last synced</p>
-                <p className="mt-0.5 font-mono text-xs text-slate-400">{formatSyncTime(lastUpdated)}</p>
+                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Last synced</p>
+                <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-400">{formatSyncTime(lastUpdated)}</p>
               </div>
             )}
             <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={retry}>
@@ -274,20 +284,52 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <section
-        aria-label="Incident summary"
-        className={`grid min-w-0 max-w-full grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 ${isAdmin ? '2xl:grid-cols-6' : '2xl:grid-cols-5'}`}
-      >
-        {metrics.map((metric) => (
-          <StatCard
-            key={metric.label}
-            label={metric.label}
-            value={numberFormatter.format(metric.value)}
-            icon={metric.icon}
-            tone={metric.tone}
-            detail={metric.detail}
-          />
-        ))}
+      <section aria-label="Incident summary" className="grid min-w-0 max-w-full gap-4 lg:grid-cols-12">
+        <article className="panel flex flex-col justify-between border-t-2 border-t-cyan-400 p-5 lg:col-span-4">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                SOC Wallboard // SLA Health
+              </p>
+              <span className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider ${postureBadge}`}>
+                {postureLabel}
+              </span>
+            </div>
+            <div className="mt-4 flex items-baseline gap-3">
+              <p className="font-mono text-4xl font-bold tabular-nums text-white">{slaCompliance}%</p>
+              <p className="text-xs text-slate-400">within SLA target</p>
+            </div>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-sm bg-navy-950">
+              <div
+                className={`h-full transition-all ${slaCompliance >= 80 ? 'bg-emerald-400' : slaCompliance >= 50 ? 'bg-amber-400' : 'bg-red-400'}`}
+                style={{ width: `${slaCompliance}%` }}
+              />
+            </div>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-700/60 pt-4 font-mono text-xs">
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-slate-500">Scope</p>
+              <p className="mt-0.5 font-semibold text-slate-200">{isAdmin ? 'Org-Wide (3NF)' : `${user.role} Scoped`}</p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-slate-500">Breaches</p>
+              <p className="mt-0.5 font-semibold tabular-nums text-amber-300">{numberFormatter.format(slaBreaches)} active</p>
+            </div>
+          </div>
+        </article>
+
+        <div className={`grid min-w-0 max-w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-8 ${isAdmin ? 'xl:grid-cols-3' : 'xl:grid-cols-3'}`}>
+          {metrics.map((metric) => (
+            <StatCard
+              key={metric.label}
+              label={metric.label}
+              value={numberFormatter.format(metric.value)}
+              icon={metric.icon}
+              tone={metric.tone}
+              detail={metric.detail}
+            />
+          ))}
+        </div>
       </section>
 
       <section className="mt-8 min-w-0 max-w-full" aria-labelledby="operational-distribution-title">
