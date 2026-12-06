@@ -158,6 +158,7 @@ export const api = {
   assignments: {
     list: async () => (await http.get('/assignments')).data,
     forIncident: async (incidentId) => (await http.get(`/assignments/incident/${incidentId}`)).data,
+    recommend: async (incidentId) => (await http.get(`/assignments/recommend/${incidentId}`)).data,
     create: async (payload) => (await http.post('/assignments', payload)).data,
     reassign: async (assignmentId, payload) => (await http.post(`/assignments/${assignmentId}/reassign`, payload)).data,
     unassign: async (assignmentId) => (await http.delete(`/assignments/${assignmentId}`)).data,
@@ -222,5 +223,18 @@ export const api = {
   },
   sqlConsole: {
     query: async (payload) => (await http.post('/sql-console/query', payload)).data,
+  },
+  dbLab: {
+    overview: async () => (await http.get('/db-lab/overview')).data,
+    schema: async () => (await http.get('/db-lab/schema')).data,
+    presets: async () => (await http.get('/db-lab/playground/presets')).data,
+    runPreset: async (presetId, includeExplain = true) => (
+      await http.post('/db-lab/playground', { preset_id: presetId, include_explain: includeExplain })
+    ).data,
+    simulateTransaction: async () => (await http.post('/db-lab/simulate/transaction')).data,
+    simulateConcurrency: async () => (await http.post('/db-lab/simulate/concurrency')).data,
+    simulateIntegrity: async (scenario) => (await http.post('/db-lab/simulate/integrity', { scenario })).data,
+    hybrid: async () => (await http.get('/db-lab/hybrid')).data,
+    backups: async () => (await http.get('/db-lab/backups')).data,
   },
 }

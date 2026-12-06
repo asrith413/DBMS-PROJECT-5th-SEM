@@ -17,6 +17,7 @@ const ThreatActorsPage = lazy(() => import('./pages/ThreatActorsPage'))
 const AuditPage = lazy(() => import('./pages/AuditPage'))
 const ReportsPage = lazy(() => import('./pages/ReportsPage'))
 const SqlConsolePage = lazy(() => import('./pages/SqlConsolePage'))
+const DatabaseLabPage = lazy(() => import('./pages/DatabaseLabPage'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
 
 function PublicLogin() {
@@ -45,6 +46,7 @@ export default function App() {
           <Route path="audit" element={guarded(<AuditPage />, ['ADMIN', 'ANALYST'])} />
           <Route path="reports" element={guarded(<ReportsPage />, ['ADMIN'])} />
           <Route path="sql-console" element={guarded(<SqlConsolePage />, ['ADMIN'])} />
+          <Route path="db-lab" element={guarded(<DatabaseLabPage />, ['ADMIN'])} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

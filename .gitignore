@@ -13,3 +13,4 @@ htmlcov/
 backend/app/ml/severity_model.joblib
 .streamlit/secrets.toml
 **/NUL
+backups/

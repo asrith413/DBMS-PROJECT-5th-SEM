@@ -16,6 +16,7 @@ from app.models.entities import utc_now
 from app.schemas.resources import AssignmentCreate, AssignmentRead, AssignmentReassign
 from app.services.audit_service import create_audit_log
 from app.services.incident_service import serialize_assignment
+from app.services.recommendation_service import recommend_analysts_for_incident
 from app.services.permission_service import (
     load_incident_for_update,
     require_active_incident,
@@ -219,6 +220,20 @@ def list_assignments(
         )
     query = query.order_by(IncidentAssignment.assigned_date.desc(), IncidentAssignment.assignment_id.desc())
     return [serialize_assignment(item) for item in db.scalars(query).all()]
+
+
+@router.get("/recommend/{incident_id}")
+def recommend_analysts(
+    incident_id: int, _: AdminUser, db: DatabaseSession
+) -> dict[str, object]:
+    incident = db.scalar(
+        select(Incident)
+        .options(joinedload(Incident.incident_type))
+        .where(Incident.incident_id == incident_id)
+    )
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    return recommend_analysts_for_incident(db, incident)
 
 
 @router.get("/incident/{incident_id}", response_model=list[AssignmentRead])
