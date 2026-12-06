@@ -28,6 +28,7 @@ def test_database_connectivity_and_all_twelve_tables(context):
         "sla_policies",
         "asset_network_addresses",
         "audit_checkpoints",
+        "event_outbox",
         "audit_logs",
     }
 

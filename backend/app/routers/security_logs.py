@@ -2,12 +2,15 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.collection import Collection
+from pymongo.errors import PyMongoError
+from sqlalchemy import select
 
 from app.database.mongodb import get_security_logs_collection
-from app.dependencies import AdminOrAnalyst, CurrentUser, DatabaseSession
-from app.models import Incident, Role
+from app.dependencies import AdminOrAnalyst, AdminUser, CurrentUser, DatabaseSession
+from app.models import EventOutbox, Incident, Role
 from app.schemas.security_logs import SecurityLogCreate, SecurityLogRead
 from app.services.log_service import insert_security_log, search_security_logs
+from app.services.outbox_service import enqueue_outbox_event, process_pending_outbox_events
 from app.services.permission_service import (
     load_incident_for_update,
     require_active_incident,
@@ -32,7 +35,74 @@ def create_security_log(
         raise HTTPException(status_code=404, detail="Incident not found.")
     require_assigned_analyst_or_admin(db, incident, current_user)
     require_active_incident(incident)
-    return insert_security_log(collection, payload)
+    try:
+        created = insert_security_log(collection, payload)
+        enqueue_outbox_event(
+            db,
+            aggregate_type="security_log",
+            aggregate_id=payload.incident_id,
+            event_type="SECURITY_LOG_CREATED",
+            payload={**created, "timestamp": created["timestamp"].isoformat()},
+            idempotency_key=created["log_id"],
+            status="PROCESSED",
+        )
+        db.commit()
+        return created
+    except PyMongoError as error:
+        from uuid import uuid4
+
+        log_id = str(uuid4())
+        doc = payload.model_dump(mode="python")
+        doc["log_id"] = log_id
+        enqueue_outbox_event(
+            db,
+            aggregate_type="security_log",
+            aggregate_id=payload.incident_id,
+            event_type="SECURITY_LOG_CREATED",
+            payload={**doc, "timestamp": doc["timestamp"].isoformat()},
+            idempotency_key=log_id,
+            status="PENDING",
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"MongoDB temporarily unavailable; queued in transactional outbox ({type(error).__name__}).",
+        ) from None
+
+
+@router.get("/outbox")
+def list_outbox_events(
+    _: AdminUser,
+    db: DatabaseSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(EventOutbox).order_by(EventOutbox.event_id.desc()).limit(limit)
+    ).all()
+    return [
+        {
+            "event_id": row.event_id,
+            "aggregate_type": row.aggregate_type,
+            "aggregate_id": row.aggregate_id,
+            "event_type": row.event_type,
+            "idempotency_key": row.idempotency_key,
+            "status": row.status,
+            "retry_count": row.retry_count,
+            "created_at": row.created_at.isoformat(),
+            "processed_at": row.processed_at.isoformat() if row.processed_at else None,
+            "last_error": row.last_error,
+        }
+        for row in rows
+    ]
+
+
+@router.post("/outbox/process")
+def trigger_outbox_processing(
+    _: AdminUser,
+    db: DatabaseSession,
+    collection: MongoCollection,
+) -> dict[str, int]:
+    return process_pending_outbox_events(db, collection)
 
 
 @router.get("", response_model=list[SecurityLogRead])

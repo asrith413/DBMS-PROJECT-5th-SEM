@@ -605,3 +605,46 @@ class AuditCheckpoint(Base):
         default=utc_now,
         server_default=text("CURRENT_TIMESTAMP"),
     )
+
+
+class EventOutbox(Base):
+    __tablename__ = "event_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'PROCESSED', 'FAILED')",
+            name="outbox_status_valid",
+        ),
+        CheckConstraint("retry_count >= 0", name="outbox_retry_nonnegative"),
+        Index(
+            "ix_outbox_pending_ready",
+            "next_retry_at",
+            "event_id",
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+    )
+
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    aggregate_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    aggregate_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING", server_default="PENDING", index=True
+    )
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    next_retry_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
