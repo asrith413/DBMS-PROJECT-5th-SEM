@@ -17,6 +17,7 @@ from app.models import (
     IncidentType,
     Role,
     Severity,
+    SlaPolicy,
 )
 from app.schemas.common import Message
 from app.schemas.incidents import (
@@ -81,11 +82,21 @@ def create_incident(
     )
     if severity is None:
         raise HTTPException(status_code=422, detail="Severity level does not exist.")
+    active_policy_id = db.scalar(
+        select(SlaPolicy.policy_id)
+        .where(
+            SlaPolicy.severity_id == payload.severity_id,
+            SlaPolicy.effective_until.is_(None),
+        )
+        .order_by(SlaPolicy.version.desc())
+        .limit(1)
+    )
     incident = Incident(
         title=payload.title.strip(),
         description=payload.description.strip(),
         type_id=payload.type_id,
         severity_id=payload.severity_id,
+        sla_policy_id=active_policy_id,
         reported_by=current_user.user_id,
         status=IncidentStatus.OPEN,
     )

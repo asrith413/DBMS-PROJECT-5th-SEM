@@ -4,6 +4,7 @@ from sqlalchemy.orm import joinedload
 
 from app.dependencies import AdminOrAnalyst, CurrentUser, DatabaseSession
 from app.models import Action, Incident
+from app.models.entities import utc_now
 from app.schemas.resources import ActionCreate, ActionRead
 from app.services.audit_service import create_audit_log
 from app.services.permission_service import (
@@ -28,6 +29,8 @@ def create_action(
         raise HTTPException(status_code=404, detail="Incident not found.")
     require_assigned_analyst_or_admin(db, incident, current_user)
     require_active_incident(incident)
+    if incident.first_response_at is None:
+        incident.first_response_at = utc_now()
     action = Action(
         incident_id=incident_id,
         performed_by=current_user.user_id,
