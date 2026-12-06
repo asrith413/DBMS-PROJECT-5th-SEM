@@ -137,6 +137,14 @@ def test_postgresql_triggers_views_rls_and_procedures():
             # C. Stored function sp_resolve_incident + workload sync trigger
             sp = conn.begin_nested()
             conn.execute(
+                text("UPDATE incidents SET status = 'Under Investigation' WHERE incident_id = :id"),
+                {"id": inc_a},
+            )
+            conn.execute(
+                text("UPDATE incidents SET status = 'In Progress' WHERE incident_id = :id"),
+                {"id": inc_a},
+            )
+            conn.execute(
                 text("SELECT sp_resolve_incident(:inc, :an, 'Resolved in CI')"),
                 {"inc": inc_a, "an": analyst_id},
             )
@@ -150,23 +158,23 @@ def test_postgresql_triggers_views_rls_and_procedures():
             # D. Meaningful Row-Level Security (RLS) checks under non-owner role cims_app
             sp = conn.begin_nested()
             conn.execute(text("SET LOCAL ROLE cims_app"))
-            conn.execute(text("SET LOCAL app.current_user_role = 'REPORTER'"))
-            conn.execute(text("SET LOCAL app.current_user_id = :uid"), {"uid": str(rep_a)})
+            conn.execute(text("SELECT set_config('app.current_user_role', 'REPORTER', true)"))
+            conn.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": str(rep_a)})
             rep_a_count = conn.execute(
                 text("SELECT COUNT(*) FROM incidents WHERE incident_id IN (:a, :b)"),
                 {"a": inc_a, "b": inc_b},
             ).scalar_one()
             assert rep_a_count == 1
 
-            conn.execute(text("SET LOCAL app.current_user_role = 'ANALYST'"))
-            conn.execute(text("SET LOCAL app.current_user_id = :uid"), {"uid": str(analyst_id)})
+            conn.execute(text("SELECT set_config('app.current_user_role', 'ANALYST', true)"))
+            conn.execute(text("SELECT set_config('app.current_user_id', :uid, true)"), {"uid": str(analyst_id)})
             analyst_count = conn.execute(
                 text("SELECT COUNT(*) FROM incidents WHERE incident_id IN (:a, :b)"),
                 {"a": inc_a, "b": inc_b},
             ).scalar_one()
             assert analyst_count == 1
 
-            conn.execute(text("SET LOCAL app.current_user_role = 'ADMIN'"))
+            conn.execute(text("SELECT set_config('app.current_user_role', 'ADMIN', true)"))
             admin_count = conn.execute(
                 text("SELECT COUNT(*) FROM incidents WHERE incident_id IN (:a, :b)"),
                 {"a": inc_a, "b": inc_b},
