@@ -1,0 +1,313 @@
+================================================================================
+CIMS 2.0 — IMPORTANT SQL COMMANDS (BASIC TO HARD)
+================================================================================
+Schema Version: PostgreSQL 16 (Normalized 3NF/BCNF, Migration 20261206_0009)
+Tip: All SELECT / WITH queries below can be run directly in the Admin SQL Console
+     (/sql-console) or via psql!
+================================================================================
+
+
+--------------------------------------------------------------------------------
+LEVEL 1: BASIC SQL (SELECT, FILTERING, SORTING, PATTERN MATCHING)
+--------------------------------------------------------------------------------
+
+1.1 Select all columns (for quick inspection)
+    SELECT * FROM severity ORDER BY severity_id;
+
+1.2 Select specific columns with aliases
+    SELECT user_id, name AS full_name, email, role
+    FROM users
+    ORDER BY name ASC;
+
+1.3 Filter with WHERE, AND, OR, IN
+    SELECT incident_id, title, status, reported_date
+    FROM incidents
+    WHERE status IN ('Open', 'Assigned', 'Under Investigation')
+    ORDER BY reported_date DESC
+    LIMIT 20;
+
+1.4 Pattern matching (case-insensitive ILIKE)
+    SELECT incident_id, title, status
+    FROM incidents
+    WHERE title ILIKE '%phishing%' OR description ILIKE '%credential%';
+
+1.5 NULL checks (active vs ended assignments)
+    SELECT assignment_id, incident_id, analyst_id, assigned_date
+    FROM incident_assignment
+    WHERE ended_at IS NULL;
+
+1.6 DISTINCT values
+    SELECT DISTINCT status FROM incidents ORDER BY status;
+
+1.7 Date/Time range filtering with BETWEEN and INTERVAL
+    SELECT incident_id, title, reported_date
+    FROM incidents
+    WHERE reported_date >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+    ORDER BY reported_date DESC;
+
+
+--------------------------------------------------------------------------------
+LEVEL 2: AGGREGATIONS, GROUP BY, HAVING, FILTER & STRING_AGG
+--------------------------------------------------------------------------------
+
+2.1 Basic counts and averages
+    SELECT COUNT(*) AS total_incidents,
+           COUNT(resolved_date) AS resolved_count,
+           ROUND(AVG(EXTRACT(EPOCH FROM (resolved_date - reported_date)) / 3600.0), 2) AS avg_resolution_hours
+    FROM incidents;
+
+2.2 GROUP BY with HAVING
+    SELECT status, COUNT(*) AS case_count
+    FROM incidents
+    GROUP BY status
+    HAVING COUNT(*) >= 2
+    ORDER BY case_count DESC;
+
+2.3 Conditional aggregation using PostgreSQL FILTER (WHERE ...)
+    SELECT s.level AS severity,
+           COUNT(i.incident_id) AS total_cases,
+           COUNT(i.incident_id) FILTER (WHERE i.status NOT IN ('Resolved', 'Closed')) AS active_cases,
+           COUNT(i.incident_id) FILTER (WHERE i.resolved_date IS NOT NULL) AS resolved_cases
+    FROM severity s
+    LEFT JOIN incidents i ON i.severity_id = s.severity_id
+    GROUP BY s.severity_id, s.level
+    ORDER BY s.severity_id;
+
+2.4 String aggregation (reconstructing comma-separated skills from M:N tables)
+    SELECT u.user_id,
+           u.name AS analyst_name,
+           COALESCE(STRING_AGG(DISTINCT e.expertise_name, ', ' ORDER BY e.expertise_name), 'Generalist') AS skills
+    FROM analysts a
+    JOIN users u ON u.user_id = a.user_id
+    LEFT JOIN analyst_expertise ae ON ae.analyst_id = a.user_id
+    LEFT JOIN expertise e ON e.expertise_id = ae.expertise_id
+    GROUP BY u.user_id, u.name;
+
+
+--------------------------------------------------------------------------------
+LEVEL 3: JOINS & SET OPERATIONS (RELATIONAL RECONSTRUCTION)
+--------------------------------------------------------------------------------
+
+3.1 INNER JOIN across 6 normalized tables (incidents + type + severity + SLA + user + dept)
+    SELECT i.incident_id,
+           i.title,
+           it.name AS incident_type,
+           s.level AS severity,
+           sp.response_hours,
+           sp.resolution_hours,
+           u.name AS reporter,
+           d.department_name,
+           i.status
+    FROM incidents i
+    JOIN incident_types it ON it.type_id = i.type_id
+    JOIN severity s ON s.severity_id = i.severity_id
+    JOIN sla_policies sp ON sp.policy_id = i.sla_policy_id
+    JOIN users u ON u.user_id = i.reported_by
+    LEFT JOIN departments d ON d.department_id = u.department_id
+    ORDER BY i.incident_id DESC
+    LIMIT 25;
+
+3.2 LEFT JOIN preserving zero-assignment analysts (derived workload)
+    SELECT a.user_id AS analyst_id,
+           u.name AS analyst_name,
+           COUNT(DISTINCT ia.assignment_id) FILTER (
+               WHERE ia.ended_at IS NULL AND i.status NOT IN ('Resolved', 'Closed')
+           ) AS active_workload
+    FROM analysts a
+    JOIN users u ON u.user_id = a.user_id
+    LEFT JOIN incident_assignment ia ON ia.analyst_id = a.user_id
+    LEFT JOIN incidents i ON i.incident_id = ia.incident_id
+    GROUP BY a.user_id, u.name
+    ORDER BY active_workload ASC;
+
+3.3 Assets with normalized type, department, and active primary IP
+    SELECT a.asset_id,
+           a.name,
+           aty.type_name AS asset_type,
+           d.department_name,
+           host(ana.ip_address) AS primary_ip,
+           ana.interface_name
+    FROM assets a
+    JOIN asset_types aty ON aty.asset_type_id = a.asset_type_id
+    JOIN departments d ON d.department_id = a.department_id
+    LEFT JOIN asset_network_addresses ana
+        ON ana.asset_id = a.asset_id AND ana.is_primary = TRUE AND ana.assigned_until IS NULL
+    ORDER BY a.asset_id;
+
+3.4 Set Operations: INTERSECT (incidents with BOTH linked assets AND threat actors)
+    SELECT incident_id FROM incident_assets
+    INTERSECT
+    SELECT incident_id FROM incident_threat_actors
+    ORDER BY incident_id;
+
+3.5 Set Operations: EXCEPT (open/active incidents with NO linked assets)
+    SELECT incident_id FROM incidents WHERE status NOT IN ('Resolved', 'Closed')
+    EXCEPT
+    SELECT incident_id FROM incident_assets
+    ORDER BY incident_id;
+
+3.6 Set Operations: UNION (combined timeline of actions and status transitions for incident 1)
+    SELECT action_date AS event_time, 'ACTION' AS source, description AS detail
+    FROM actions WHERE incident_id = 1
+    UNION ALL
+    SELECT changed_at AS event_time, 'STATUS' AS source, COALESCE(old_status, 'START') || ' -> ' || new_status AS detail
+    FROM incident_status_history WHERE incident_id = 1
+    ORDER BY event_time ASC;
+
+
+--------------------------------------------------------------------------------
+LEVEL 4: SUBQUERIES, CTEs, RECURSIVE CTEs, WINDOW FUNCTIONS & OLAP
+--------------------------------------------------------------------------------
+
+4.1 Anti-join with NOT EXISTS (unassigned active incidents)
+    SELECT i.incident_id, i.title, i.status, i.reported_date
+    FROM incidents i
+    WHERE i.status NOT IN ('Resolved', 'Closed')
+      AND NOT EXISTS (
+          SELECT 1
+          FROM incident_assignment ia
+          WHERE ia.incident_id = i.incident_id AND ia.ended_at IS NULL
+      )
+    ORDER BY i.reported_date ASC;
+
+4.2 Common Table Expression (WITH CTE) + SLA breach calculation
+    WITH sla_eval AS (
+        SELECT i.incident_id,
+               i.title,
+               s.level AS severity,
+               i.reported_date + make_interval(hours => sp.resolution_hours) AS deadline,
+               COALESCE(i.resolved_date, CURRENT_TIMESTAMP) AS effective_end
+        FROM incidents i
+        JOIN severity s ON s.severity_id = i.severity_id
+        JOIN sla_policies sp ON sp.policy_id = i.sla_policy_id
+    )
+    SELECT incident_id, title, severity, deadline,
+           (effective_end > deadline) AS resolution_breached
+    FROM sla_eval
+    ORDER BY resolution_breached DESC, deadline ASC;
+
+4.3 Recursive CTE (traversing incident_status_history chain)
+    WITH RECURSIVE lifecycle AS (
+        SELECT history_id, incident_id, old_status, new_status, changed_at, 1 AS step
+        FROM incident_status_history
+        WHERE old_status IS NULL
+        UNION ALL
+        SELECT h.history_id, h.incident_id, h.old_status, h.new_status, h.changed_at, l.step + 1
+        FROM incident_status_history h
+        JOIN lifecycle l
+          ON h.incident_id = l.incident_id
+         AND h.old_status = l.new_status
+         AND h.history_id > l.history_id
+        WHERE l.step < 6
+    )
+    SELECT incident_id, step, old_status, new_status, changed_at
+    FROM lifecycle
+    ORDER BY incident_id, step;
+
+4.4 Window Functions (ROW_NUMBER, RANK, DENSE_RANK, LAG)
+    SELECT i.incident_id,
+           s.level AS severity,
+           i.title,
+           i.reported_date,
+           ROW_NUMBER() OVER (PARTITION BY s.level ORDER BY i.reported_date DESC) AS seq_in_severity,
+           DENSE_RANK() OVER (ORDER BY sp.resolution_hours ASC) AS urgency_rank,
+           LAG(i.reported_date) OVER (PARTITION BY s.level ORDER BY i.reported_date ASC) AS prev_case_time
+    FROM incidents i
+    JOIN severity s ON s.severity_id = i.severity_id
+    JOIN sla_policies sp ON sp.policy_id = i.sla_policy_id
+    ORDER BY urgency_rank, seq_in_severity;
+
+4.5 OLAP Multidimensional Aggregation: GROUP BY ROLLUP
+    SELECT COALESCE(s.level, 'ALL_SEVERITIES') AS severity,
+           COALESCE(i.status, 'ALL_STATUSES') AS status,
+           COUNT(*) AS incident_count
+    FROM incidents i
+    JOIN severity s ON s.severity_id = i.severity_id
+    GROUP BY ROLLUP (s.level, i.status)
+    ORDER BY s.level NULLS LAST, i.status NULLS LAST;
+
+4.6 Querying Prebuilt Views
+    SELECT * FROM v_analyst_workload;
+    SELECT * FROM v_incident_overview LIMIT 20;
+    SELECT * FROM v_sla_breach_report WHERE sla_breached = TRUE;
+    SELECT * FROM v_asset_risk_profile;
+    SELECT * FROM v_department_risk_summary;
+
+
+--------------------------------------------------------------------------------
+LEVEL 5: HARD / ADVANCED POSTGRESQL & DBMS INTERNALS
+--------------------------------------------------------------------------------
+
+5.1 Query Execution Plan & Buffer Profiling (EXPLAIN ANALYZE)
+    EXPLAIN (ANALYZE, BUFFERS)
+    SELECT i.incident_id, i.title, s.level
+    FROM incidents i
+    JOIN severity s ON s.severity_id = i.severity_id
+    WHERE i.title ILIKE '%phishing%';
+
+5.2 PostgreSQL INET / CIDR Network Containment Query (<<)
+    SELECT a.asset_id, a.name, ana.ip_address, ana.interface_name
+    FROM asset_network_addresses ana
+    JOIN assets a ON a.asset_id = ana.asset_id
+    WHERE ana.ip_address << inet '10.20.0.0/16'
+      AND ana.assigned_until IS NULL;
+
+5.3 Trigram Similarity Search (pg_trgm)
+    SELECT incident_id, title, similarity(title, 'credential phishing') AS sim_score
+    FROM incidents
+    WHERE title % 'credential phishing'
+    ORDER BY sim_score DESC;
+
+5.4 Audit Hash Chain Verification in SQL (comparing adjacent rows with LAG)
+    SELECT log_id,
+           incident_id,
+           action_type,
+           prev_hash,
+           LAG(hash) OVER (ORDER BY log_id) AS expected_prev_hash,
+           (prev_hash = COALESCE(LAG(hash) OVER (ORDER BY log_id), REPEAT('0', 64))) AS link_valid
+    FROM audit_logs
+    ORDER BY log_id;
+
+5.5 Inspecting Live Database Metadata (information_schema)
+    -- Tables & column counts:
+    SELECT table_name, COUNT(*) AS column_count
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name <> 'alembic_version'
+    GROUP BY table_name
+    ORDER BY table_name;
+
+    -- Active triggers:
+    SELECT trigger_name, event_object_table, action_timing, event_manipulation
+    FROM information_schema.triggers
+    WHERE trigger_schema = 'public'
+    ORDER BY trigger_name;
+
+5.6 Stored Business Functions (run in psql, NOT read-only SQL console)
+    -- Assign analyst #2 to incident #5:
+    SELECT sp_assign_incident(5, 2, 1, 'Primary Analyst');
+
+    -- Check SLA breach status for incident #1:
+    SELECT fn_incident_sla_breached(1);
+
+    -- Escalate incident #5 to Critical (severity_id = 4):
+    SELECT sp_escalate_incident(5, 4, 1);
+
+5.7 Transactions, Savepoints & Row-Level Locking (run in psql)
+    BEGIN;
+    SELECT incident_id, status FROM incidents WHERE incident_id = 1 FOR UPDATE;
+    SAVEPOINT sp_test;
+    INSERT INTO incident_types (name, description) VALUES ('TempTest', 'Rollback demo');
+    ROLLBACK TO SAVEPOINT sp_test;
+    ROLLBACK;
+
+5.8 Testing Row-Level Security (RLS) under cims_app Role (run in psql)
+    BEGIN;
+    SET LOCAL ROLE cims_app;
+    SELECT set_config('app.current_user_role', 'REPORTER', true);
+    SELECT set_config('app.current_user_id', '4', true);
+    SELECT incident_id, title, reported_by FROM incidents;
+    ROLLBACK;
+
+================================================================================
+End of Document - docs/SQL_COMMANDS_BASIC_TO_HARD.txt
+================================================================================
