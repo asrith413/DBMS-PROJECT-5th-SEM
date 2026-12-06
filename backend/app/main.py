@@ -16,6 +16,7 @@ from app.routers import (
     reports,
     security_logs,
     severity,
+    sql_console,
     threat_actors,
     users,
 )
@@ -62,6 +63,7 @@ for api_router in (
     security_logs.router,
     audit_logs.router,
     reports.router,
+    sql_console.router,
 ):
     app.include_router(api_router)
 

@@ -220,4 +220,7 @@ export const api = {
     dashboard: async () => (await http.get('/reports/dashboard')).data,
     csv: async () => (await http.get('/reports/incidents.csv', { responseType: 'blob' })),
   },
+  sqlConsole: {
+    query: async (payload) => (await http.post('/sql-console/query', payload)).data,
+  },
 }
