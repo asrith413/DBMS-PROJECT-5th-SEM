@@ -27,6 +27,7 @@ def test_database_connectivity_and_all_twelve_tables(context):
         "assignment_roles",
         "sla_policies",
         "asset_network_addresses",
+        "audit_checkpoints",
         "audit_logs",
     }
 

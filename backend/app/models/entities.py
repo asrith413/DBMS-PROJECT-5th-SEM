@@ -188,6 +188,11 @@ class Incident(Base):
     )
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        index=True,
+    )
     sla_policy_id: Mapped[int | None] = mapped_column(
         ForeignKey("sla_policies.policy_id", ondelete="RESTRICT"),
         index=True,
@@ -576,3 +581,27 @@ class AssetNetworkAddress(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
     assigned_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditCheckpoint(Base):
+    __tablename__ = "audit_checkpoints"
+
+    checkpoint_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_log_id: Mapped[int] = mapped_column(
+        ForeignKey("audit_logs.log_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    records_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    chain_head_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    checkpoint_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )

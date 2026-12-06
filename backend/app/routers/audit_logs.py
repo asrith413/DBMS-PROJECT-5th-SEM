@@ -3,9 +3,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from app.dependencies import AdminUser, CurrentUser, DatabaseSession
-from app.models import AuditLog, Incident, Role
+from app.models import AuditCheckpoint, AuditLog, Incident, Role
 from app.schemas.resources import AuditLogRead, AuditVerification
-from app.services.audit_service import verify_audit_chain
+from app.services.audit_service import create_audit_checkpoint, verify_audit_chain
 from app.services.permission_service import require_incident_access
 
 
@@ -36,3 +36,36 @@ def list_audit_logs(
 @router.get("/verify", response_model=AuditVerification)
 def verify_integrity(_: AdminUser, db: DatabaseSession) -> dict[str, object]:
     return verify_audit_chain(db)
+
+
+@router.post("/checkpoint")
+def create_checkpoint(current_admin: AdminUser, db: DatabaseSession) -> dict[str, object]:
+    checkpoint = create_audit_checkpoint(db, created_by=current_admin.user_id)
+    if checkpoint is None:
+        raise HTTPException(status_code=404, detail="No audit records exist to checkpoint.")
+    return {
+        "checkpoint_id": checkpoint.checkpoint_id,
+        "last_log_id": checkpoint.last_log_id,
+        "records_count": checkpoint.records_count,
+        "chain_head_hash": checkpoint.chain_head_hash,
+        "checkpoint_signature": checkpoint.checkpoint_signature,
+        "created_at": checkpoint.created_at.isoformat(),
+    }
+
+
+@router.get("/checkpoints")
+def list_checkpoints(_: AdminUser, db: DatabaseSession) -> list[dict[str, object]]:
+    rows = db.scalars(
+        select(AuditCheckpoint).order_by(AuditCheckpoint.checkpoint_id.desc()).limit(25)
+    ).all()
+    return [
+        {
+            "checkpoint_id": row.checkpoint_id,
+            "last_log_id": row.last_log_id,
+            "records_count": row.records_count,
+            "chain_head_hash": row.chain_head_hash,
+            "checkpoint_signature": row.checkpoint_signature,
+            "created_at": row.created_at.isoformat(),
+        }
+        for row in rows
+    ]
