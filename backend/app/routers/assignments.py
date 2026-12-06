@@ -4,7 +4,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from app.dependencies import AdminOrAnalyst, AdminUser, DatabaseSession
-from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus, Role
+from app.models import (
+    Analyst,
+    Incident,
+    IncidentAssignment,
+    IncidentStatus,
+    IncidentStatusHistory,
+    Role,
+)
 from app.models.entities import utc_now
 from app.schemas.resources import AssignmentCreate, AssignmentRead, AssignmentReassign
 from app.services.audit_service import create_audit_log
@@ -80,6 +87,16 @@ def assign_incident(
         incident.status = IncidentStatus.ASSIGNED
     try:
         db.flush()
+        if old_status != incident.status:
+            db.add(
+                IncidentStatusHistory(
+                    incident_id=incident.incident_id,
+                    old_status=old_status,
+                    new_status=incident.status,
+                    changed_by=current_admin.user_id,
+                    reason=f"Assigned analyst {analyst.user.name} ({assignment.role})",
+                )
+            )
         create_audit_log(
             db,
             incident_id=incident.incident_id,

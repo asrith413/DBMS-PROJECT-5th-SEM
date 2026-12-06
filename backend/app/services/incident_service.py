@@ -4,7 +4,13 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus
+from app.models import (
+    Analyst,
+    Incident,
+    IncidentAssignment,
+    IncidentStatus,
+    IncidentStatusHistory,
+)
 from app.schemas.incidents import IncidentDetail, IncidentRead
 from app.schemas.resources import AssignmentRead
 from app.services.audit_service import create_audit_log
@@ -44,12 +50,15 @@ def change_incident_status(
             detail="Create an analyst assignment to move an Open incident to Assigned.",
         )
 
+    now = datetime.now(timezone.utc)
     incident.status = new_status
     if new_status == IncidentStatus.RESOLVED:
-        incident.resolved_date = datetime.now(timezone.utc)
-        analyst_ids = {
-            item.analyst_id for item in incident.assignments if item.ended_at is None
-        }
+        incident.resolved_date = now
+        active_assignments = [item for item in incident.assignments if item.ended_at is None]
+        analyst_ids = {item.analyst_id for item in active_assignments}
+        for item in active_assignments:
+            item.ended_at = now
+            item.ended_by = performed_by
         if analyst_ids:
             analysts = db.scalars(
                 select(Analyst)
@@ -59,6 +68,17 @@ def change_incident_status(
             ).all()
             for analyst in analysts:
                 analyst.workload = max(0, analyst.workload - 1)
+
+    db.add(
+        IncidentStatusHistory(
+            incident_id=incident.incident_id,
+            old_status=old_status,
+            new_status=new_status,
+            changed_by=performed_by,
+            reason=f"Workflow transition from {old_status.value} to {new_status.value}",
+            changed_at=now,
+        )
+    )
 
     create_audit_log(
         db,

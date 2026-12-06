@@ -12,6 +12,7 @@ from app.models import (
     IncidentAsset,
     IncidentAssignment,
     IncidentStatus,
+    IncidentStatusHistory,
     IncidentThreatActor,
     IncidentType,
     Role,
@@ -90,6 +91,15 @@ def create_incident(
     )
     db.add(incident)
     db.flush()
+    db.add(
+        IncidentStatusHistory(
+            incident_id=incident.incident_id,
+            old_status=None,
+            new_status=IncidentStatus.OPEN,
+            changed_by=current_user.user_id,
+            reason="Incident reported",
+        )
+    )
     create_audit_log(
         db,
         incident_id=incident.incident_id,

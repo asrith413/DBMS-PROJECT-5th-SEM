@@ -137,6 +137,10 @@ class Incident(Base):
             "resolved_date IS NULL OR resolved_date >= reported_date",
             name="resolved_after_reported",
         ),
+        CheckConstraint(
+            "status NOT IN ('Resolved', 'Closed') OR resolved_date IS NOT NULL",
+            name="resolved_status_requires_date",
+        ),
         Index("ix_incidents_status_reported_date", "status", "reported_date"),
     )
 
@@ -194,6 +198,9 @@ class Incident(Base):
     threat_actor_links: Mapped[list[IncidentThreatActor]] = relationship(
         back_populates="incident", cascade="all, delete-orphan"
     )
+    status_history: Mapped[list[IncidentStatusHistory]] = relationship(
+        back_populates="incident", cascade="all, delete-orphan"
+    )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="incident")
 
 
@@ -245,6 +252,13 @@ class IncidentAssignment(Base):
             name="assignment_valid_end",
         ),
         Index("ix_assignment_incident_date", "incident_id", "assigned_date"),
+        Index(
+            "uq_incident_one_active_primary_analyst",
+            "incident_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
+            sqlite_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
+        ),
     )
 
     assignment_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -360,3 +374,52 @@ class AuditLog(Base):
 
     incident: Mapped[Incident] = relationship(back_populates="audit_logs")
     performer: Mapped[User] = relationship(back_populates="audit_logs")
+
+
+class IncidentStatusHistory(Base):
+    __tablename__ = "incident_status_history"
+    __table_args__ = (
+        Index("ix_status_history_incident_changed", "incident_id", "changed_at"),
+    )
+
+    history_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(
+        ForeignKey("incidents.incident_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    old_status: Mapped[IncidentStatus | None] = mapped_column(
+        SqlEnum(
+            IncidentStatus,
+            name="incident_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
+        nullable=True,
+    )
+    new_status: Mapped[IncidentStatus] = mapped_column(
+        SqlEnum(
+            IncidentStatus,
+            name="incident_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
+        nullable=False,
+    )
+    changed_by: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+    incident: Mapped[Incident] = relationship(back_populates="status_history")
+    changer: Mapped[User] = relationship()
