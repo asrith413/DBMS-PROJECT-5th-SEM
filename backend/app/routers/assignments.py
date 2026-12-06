@@ -100,10 +100,13 @@ def assign_incident(
         role_id=role_id,
     )
     db.add(assignment)
-    old_status = incident.status
-    if incident.status == IncidentStatus.OPEN:
-        incident.status = IncidentStatus.ASSIGNED
     try:
+        # Flush the new assignment before transitioning Open -> Assigned so
+        # PostgreSQL's trg_validate_incident_transition trigger sees it.
+        db.flush()
+        old_status = incident.status
+        if incident.status == IncidentStatus.OPEN:
+            incident.status = IncidentStatus.ASSIGNED
         db.flush()
         if old_status != incident.status:
             db.add(
