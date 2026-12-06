@@ -26,11 +26,26 @@ def analyst_is_assigned(db: Session, incident_id: int, analyst_id: int) -> bool:
     )
 
 
+def analyst_has_historical_assignment(db: Session, incident_id: int, analyst_id: int) -> bool:
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    IncidentAssignment.incident_id == incident_id,
+                    IncidentAssignment.analyst_id == analyst_id,
+                )
+            )
+        )
+    )
+
+
 def can_view_incident(db: Session, incident: Incident, user: User) -> bool:
     if user.role == Role.ADMIN:
         return True
     if user.role == Role.REPORTER:
         return incident.reported_by == user.user_id
+    if incident.status in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED):
+        return analyst_has_historical_assignment(db, incident.incident_id, user.user_id)
     return analyst_is_assigned(db, incident.incident_id, user.user_id)
 
 
@@ -45,9 +60,17 @@ def require_assigned_analyst_or_admin(
 ) -> None:
     if user.role == Role.ADMIN:
         return
-    if user.role != Role.ANALYST or not analyst_is_assigned(
-        db, incident.incident_id, user.user_id
-    ):
+    if user.role != Role.ANALYST:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Incident not found.",
+        )
+    has_access = (
+        analyst_has_historical_assignment(db, incident.incident_id, user.user_id)
+        if incident.status in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED)
+        else analyst_is_assigned(db, incident.incident_id, user.user_id)
+    )
+    if not has_access:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Incident not found.",

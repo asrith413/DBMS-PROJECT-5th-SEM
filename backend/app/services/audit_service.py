@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import threading
 from datetime import datetime, timezone
@@ -7,7 +8,8 @@ from typing import Any
 from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog
+from app.config import settings
+from app.models import AuditCheckpoint, AuditLog
 
 
 GENESIS_HASH = "0" * 64
@@ -121,3 +123,26 @@ def verify_audit_chain(db: Session) -> dict[str, Any]:
         "records_checked": len(records),
         "first_invalid_log_id": None,
     }
+
+
+def create_audit_checkpoint(db: Session, created_by: int | None = None) -> AuditCheckpoint | None:
+    last_record = db.scalar(select(AuditLog).order_by(AuditLog.log_id.desc()).limit(1))
+    if last_record is None:
+        return None
+    records_count = db.scalars(select(AuditLog.log_id)).all()
+    count = len(records_count)
+    message = f"{last_record.log_id}:{count}:{last_record.hash}".encode("utf-8")
+    signature = hmac.new(
+        settings.jwt_secret_key.encode("utf-8"), message, hashlib.sha256
+    ).hexdigest()
+    checkpoint = AuditCheckpoint(
+        last_log_id=last_record.log_id,
+        records_count=count,
+        chain_head_hash=last_record.hash,
+        checkpoint_signature=signature,
+        created_by=created_by,
+    )
+    db.add(checkpoint)
+    db.commit()
+    db.refresh(checkpoint)
+    return checkpoint

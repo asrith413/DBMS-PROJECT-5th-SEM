@@ -19,6 +19,16 @@ def test_database_connectivity_and_all_twelve_tables(context):
         "actions",
         "threat_actors",
         "incident_threat_actors",
+        "incident_status_history",
+        "departments",
+        "expertise",
+        "analyst_expertise",
+        "asset_types",
+        "assignment_roles",
+        "sla_policies",
+        "asset_network_addresses",
+        "audit_checkpoints",
+        "event_outbox",
         "audit_logs",
     }
 

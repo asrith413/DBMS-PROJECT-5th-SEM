@@ -6,6 +6,7 @@ import {
   ChartNoAxesCombined,
   ChevronLeft,
   Command,
+  Database,
   FileClock,
   LayoutDashboard,
   LogOut,
@@ -33,6 +34,8 @@ const navigation = [
   { to: '/threat-actors', label: 'Threat Actors', icon: Activity, roles: ['ADMIN', 'ANALYST'] },
   { to: '/audit', label: 'Audit Trail', icon: FileClock, roles: ['ADMIN', 'ANALYST'] },
   { to: '/reports', label: 'Reports', icon: ChartNoAxesCombined, roles: ['ADMIN'] },
+  { to: '/sql-console', label: 'SQL Console', icon: Database, roles: ['ADMIN'] },
+  { to: '/db-lab', label: 'Database Lab', icon: Activity, roles: ['ADMIN'] },
 ]
 
 function formatSocUtc(date) {

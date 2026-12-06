@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum as SqlEnum,
@@ -14,8 +15,10 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -64,6 +67,10 @@ class User(Base):
         index=True,
     )
     department: Mapped[str | None] = mapped_column(String(120))
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.department_id", ondelete="RESTRICT"),
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -137,6 +144,10 @@ class Incident(Base):
             "resolved_date IS NULL OR resolved_date >= reported_date",
             name="resolved_after_reported",
         ),
+        CheckConstraint(
+            "status NOT IN ('Resolved', 'Closed') OR resolved_date IS NOT NULL",
+            name="resolved_status_requires_date",
+        ),
         Index("ix_incidents_status_reported_date", "status", "reported_date"),
     )
 
@@ -175,13 +186,24 @@ class Incident(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         index=True,
     )
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    sla_policy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sla_policies.policy_id", ondelete="RESTRICT"),
+        index=True,
+    )
 
     reporter: Mapped[User] = relationship(
         back_populates="reported_incidents", foreign_keys=[reported_by]
     )
     incident_type: Mapped[IncidentType] = relationship(back_populates="incidents")
     severity: Mapped[Severity] = relationship(back_populates="incidents")
+    sla_policy: Mapped[SlaPolicy | None] = relationship()
     asset_links: Mapped[list[IncidentAsset]] = relationship(
         back_populates="incident", cascade="all, delete-orphan"
     )
@@ -194,6 +216,9 @@ class Incident(Base):
     threat_actor_links: Mapped[list[IncidentThreatActor]] = relationship(
         back_populates="incident", cascade="all, delete-orphan"
     )
+    status_history: Mapped[list[IncidentStatusHistory]] = relationship(
+        back_populates="incident", cascade="all, delete-orphan"
+    )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="incident")
 
 
@@ -203,8 +228,16 @@ class Asset(Base):
     asset_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
     type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    asset_type_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asset_types.asset_type_id", ondelete="RESTRICT"),
+        index=True,
+    )
     ip_address: Mapped[str | None] = mapped_column(String(45), unique=True)
     department: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.department_id", ondelete="RESTRICT"),
+        index=True,
+    )
 
     incident_links: Mapped[list[IncidentAsset]] = relationship(
         back_populates="asset", passive_deletes="all"
@@ -245,6 +278,13 @@ class IncidentAssignment(Base):
             name="assignment_valid_end",
         ),
         Index("ix_assignment_incident_date", "incident_id", "assigned_date"),
+        Index(
+            "uq_incident_one_active_primary_analyst",
+            "incident_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
+            sqlite_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
+        ),
     )
 
     assignment_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -269,6 +309,10 @@ class IncidentAssignment(Base):
         nullable=False,
         default="Primary Analyst",
         server_default="Primary Analyst",
+    )
+    role_id: Mapped[int | None] = mapped_column(
+        ForeignKey("assignment_roles.role_id", ondelete="RESTRICT"),
+        index=True,
     )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_by: Mapped[int | None] = mapped_column(
@@ -360,3 +404,247 @@ class AuditLog(Base):
 
     incident: Mapped[Incident] = relationship(back_populates="audit_logs")
     performer: Mapped[User] = relationship(back_populates="audit_logs")
+
+
+class IncidentStatusHistory(Base):
+    __tablename__ = "incident_status_history"
+    __table_args__ = (
+        Index("ix_status_history_incident_changed", "incident_id", "changed_at"),
+    )
+
+    history_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    incident_id: Mapped[int] = mapped_column(
+        ForeignKey("incidents.incident_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    old_status: Mapped[IncidentStatus | None] = mapped_column(
+        SqlEnum(
+            IncidentStatus,
+            name="incident_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
+        nullable=True,
+    )
+    new_status: Mapped[IncidentStatus] = mapped_column(
+        SqlEnum(
+            IncidentStatus,
+            name="incident_status_enum",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+        ),
+        nullable=False,
+    )
+    changed_by: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+    incident: Mapped[Incident] = relationship(back_populates="status_history")
+    changer: Mapped[User] = relationship()
+
+
+class Department(Base):
+    __tablename__ = "departments"
+
+    department_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    department_name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class Expertise(Base):
+    __tablename__ = "expertise"
+
+    expertise_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    expertise_name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class AnalystExpertise(Base):
+    __tablename__ = "analyst_expertise"
+    __table_args__ = (
+        CheckConstraint("proficiency_level BETWEEN 1 AND 5", name="proficiency_range"),
+        CheckConstraint("years_of_experience >= 0", name="experience_nonnegative"),
+    )
+
+    analyst_id: Mapped[int] = mapped_column(
+        ForeignKey("analysts.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    expertise_id: Mapped[int] = mapped_column(
+        ForeignKey("expertise.expertise_id", ondelete="RESTRICT"),
+        primary_key=True,
+        index=True,
+    )
+    proficiency_level: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    years_of_experience: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class AssetType(Base):
+    __tablename__ = "asset_types"
+
+    asset_type_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    type_name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class AssignmentRole(Base):
+    __tablename__ = "assignment_roles"
+
+    role_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    role_name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class SlaPolicy(Base):
+    __tablename__ = "sla_policies"
+    __table_args__ = (
+        UniqueConstraint("severity_id", "version", name="uq_sla_policy_severity_version"),
+        CheckConstraint("version > 0", name="sla_version_positive"),
+        CheckConstraint("response_hours > 0", name="sla_policy_response_positive"),
+        CheckConstraint("resolution_hours >= response_hours", name="sla_policy_resolution_valid"),
+        CheckConstraint(
+            "effective_until IS NULL OR effective_until > effective_from",
+            name="sla_policy_effective_window_valid",
+        ),
+    )
+
+    policy_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    severity_id: Mapped[int] = mapped_column(
+        ForeignKey("severity.severity_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    resolution_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    effective_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class AssetNetworkAddress(Base):
+    __tablename__ = "asset_network_addresses"
+    __table_args__ = (
+        CheckConstraint(
+            "assigned_until IS NULL OR assigned_until >= assigned_from",
+            name="asset_ip_window_valid",
+        ),
+    )
+
+    address_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("assets.asset_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    ip_address: Mapped[str] = mapped_column(
+        String(45).with_variant(INET(), "postgresql"),
+        nullable=False,
+    )
+    interface_name: Mapped[str] = mapped_column(String(64), nullable=False, default="eth0")
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    assigned_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    assigned_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditCheckpoint(Base):
+    __tablename__ = "audit_checkpoints"
+
+    checkpoint_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_log_id: Mapped[int] = mapped_column(
+        ForeignKey("audit_logs.log_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    records_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    chain_head_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    checkpoint_signature: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class EventOutbox(Base):
+    __tablename__ = "event_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'PROCESSED', 'FAILED')",
+            name="outbox_status_valid",
+        ),
+        CheckConstraint("retry_count >= 0", name="outbox_retry_nonnegative"),
+        Index(
+            "ix_outbox_pending_ready",
+            "next_retry_at",
+            "event_id",
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+    )
+
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    aggregate_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    aggregate_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING", server_default="PENDING", index=True
+    )
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    next_retry_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)

@@ -14,17 +14,21 @@ def calculate_sla_status(
 ) -> dict[str, datetime | float | bool | str]:
     current_time = as_utc(now or datetime.now(timezone.utc))
     reported_at = as_utc(incident.reported_date)
-    response_deadline = reported_at + timedelta(
-        hours=incident.severity.response_sla_hours
-    )
-    resolution_deadline = reported_at + timedelta(
-        hours=incident.severity.resolution_sla_hours
-    )
+    policy = getattr(incident, "sla_policy", None)
+    response_hours = policy.response_hours if policy is not None else incident.severity.response_sla_hours
+    resolution_hours = policy.resolution_hours if policy is not None else incident.severity.resolution_sla_hours
+
+    response_deadline = reported_at + timedelta(hours=response_hours)
+    resolution_deadline = reported_at + timedelta(hours=resolution_hours)
 
     first_assignment = min(
         (as_utc(item.assigned_date) for item in incident.assignments), default=None
     )
-    response_reference = first_assignment or current_time
+    first_response = as_utc(incident.first_response_at) if incident.first_response_at else None
+    if first_response and first_assignment:
+        response_reference = min(first_response, first_assignment)
+    else:
+        response_reference = first_response or first_assignment or current_time
     response_breached = response_reference > response_deadline
 
     resolution_reference = (

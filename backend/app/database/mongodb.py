@@ -17,6 +17,38 @@ def get_security_logs_collection() -> Collection[dict[str, Any]]:
 
 
 def initialize_mongodb() -> None:
+    db = get_mongo_client()[settings.mongodb_database]
+    if "security_logs" not in db.list_collection_names():
+        db.create_collection("security_logs")
+    db.command(
+        "collMod",
+        "security_logs",
+        validator={
+            "$jsonSchema": {
+                "bsonType": "object",
+                "required": [
+                    "log_id",
+                    "incident_id",
+                    "source",
+                    "event_type",
+                    "severity",
+                    "description",
+                    "timestamp",
+                ],
+                "properties": {
+                    "log_id": {"bsonType": "string"},
+                    "incident_id": {"bsonType": ["int", "long"]},
+                    "source": {"bsonType": "string"},
+                    "event_type": {"bsonType": "string"},
+                    "severity": {"enum": ["Low", "Medium", "High", "Critical"]},
+                    "description": {"bsonType": "string"},
+                    "timestamp": {"bsonType": "date"},
+                    "metadata": {"bsonType": "object"},
+                },
+            }
+        },
+        validationLevel="moderate",
+    )
     collection = get_security_logs_collection()
     collection.create_index([("log_id", ASCENDING)], unique=True)
     collection.create_index([("incident_id", ASCENDING), ("timestamp", ASCENDING)])

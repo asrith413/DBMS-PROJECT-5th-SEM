@@ -4,11 +4,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from app.dependencies import AdminOrAnalyst, AdminUser, DatabaseSession
-from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus, Role
+from app.models import (
+    Analyst,
+    Incident,
+    IncidentAssignment,
+    IncidentStatus,
+    IncidentStatusHistory,
+    Role,
+)
 from app.models.entities import utc_now
 from app.schemas.resources import AssignmentCreate, AssignmentRead, AssignmentReassign
 from app.services.audit_service import create_audit_log
 from app.services.incident_service import serialize_assignment
+from app.services.recommendation_service import recommend_analysts_for_incident
 from app.services.permission_service import (
     load_incident_for_update,
     require_active_incident,
@@ -80,6 +88,16 @@ def assign_incident(
         incident.status = IncidentStatus.ASSIGNED
     try:
         db.flush()
+        if old_status != incident.status:
+            db.add(
+                IncidentStatusHistory(
+                    incident_id=incident.incident_id,
+                    old_status=old_status,
+                    new_status=incident.status,
+                    changed_by=current_admin.user_id,
+                    reason=f"Assigned analyst {analyst.user.name} ({assignment.role})",
+                )
+            )
         create_audit_log(
             db,
             incident_id=incident.incident_id,
@@ -202,6 +220,20 @@ def list_assignments(
         )
     query = query.order_by(IncidentAssignment.assigned_date.desc(), IncidentAssignment.assignment_id.desc())
     return [serialize_assignment(item) for item in db.scalars(query).all()]
+
+
+@router.get("/recommend/{incident_id}")
+def recommend_analysts(
+    incident_id: int, _: AdminUser, db: DatabaseSession
+) -> dict[str, object]:
+    incident = db.scalar(
+        select(Incident)
+        .options(joinedload(Incident.incident_type))
+        .where(Incident.incident_id == incident_id)
+    )
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    return recommend_analysts_for_incident(db, incident)
 
 
 @router.get("/incident/{incident_id}", response_model=list[AssignmentRead])
