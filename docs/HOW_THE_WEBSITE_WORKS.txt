@@ -24,14 +24,16 @@ TABLE OF CONTENTS
    4.7. Threat Actors Catalog (/threat-actors)
    4.8. Cryptographic Audit Chain (/audit)
    4.9. Reports, SLA Metrics & CSV Export (/reports)
+   4.10. Read-Only SQL Console (/sql-console) - Admin Only
+   4.11. Database Intelligence Lab (/db-lab) - Admin Only
 5. Role-Based Permissions (Admin vs. Analyst vs. Reporter)
 6. How the System Works Under the Hood
-   6.1. Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0)
-   6.2. Dual-Layer Validation (Pydantic v2 + PostgreSQL DDL)
+   6.1. Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0 + Event Outbox)
+   6.2. Dual-Layer Validation (Pydantic v2 + PostgreSQL DDL & Triggers)
    6.3. Incident Lifecycle State Machine & Assignment History
    6.4. Machine Learning Severity Advisory
-   6.5. Cryptographic SHA-256 Audit Hash Chain
-   6.6. API Security Controls (Rate Limiting, Headers, Token Revocation)
+   6.5. Cryptographic SHA-256 Audit Hash Chain & HMAC Checkpoints
+   6.6. API & Database Security Controls (RBAC, RLS, Rate Limiting, Headers)
 7. Troubleshooting & FAQ
 
 
@@ -46,15 +48,23 @@ lazy-loaded route chunks) and connects via Vite's `/api` reverse proxy to a
 FastAPI backend that orchestrates two complementary databases:
 
 1. PostgreSQL 16 (Port 5432, database: cims):
-   The authoritative relational database storing 12 normalized (3NF) tables:
-   users, analysts, incident_types, severity, incidents, assets, incident_assets,
-   incident_assignment, actions, threat_actors, incident_threat_actors, and
-   audit_logs (managed via Alembic migrations 0001 through 0003).
+   The authoritative relational database storing 22 normalized (3NF/BCNF)
+   tables (managed via Alembic migrations 20261122_0001 through 20261206_0009):
+   - Core & Lookup Entities: users, departments, analysts, expertise,
+     analyst_expertise, incident_types, severity, sla_policies, assets,
+     asset_types, asset_network_addresses, assignment_roles, threat_actors.
+   - Incident & Workflow Relations: incidents, incident_status_history,
+     incident_assets, incident_assignment, incident_threat_actors, actions.
+   - Audit & Hybrid Sync: audit_logs, audit_checkpoints, event_outbox.
+   - Plus 11 SQL views (including v_analyst_workload, v_sla_breach_report,
+     v_incident_overview, v_asset_risk_profile), 5 database triggers, and
+     10 sp_*/fn_* PL/pgSQL functions.
 
 2. MongoDB 8.0 (Port 27017, database: cims_logs):
    The document database storing high-velocity, polymorphic security event
    telemetry (firewall logs, CrowdStrike EDR alerts, packet metadata) in the
-   "security_logs" collection.
+   "security_logs" collection with $jsonSchema validation and $text indexing,
+   kept eventually consistent with PostgreSQL via event_outbox.
 
 3. Preserved Legacy UI (Port 8501):
    The original multi-page Streamlit frontend remains intact in frontend/ and
@@ -176,9 +186,12 @@ and High-Contrast Light Mode:
 - Workspace Tabs:
   1. Overview: Full description, incident type, SLA targets, reporter info.
   2. Response:
-     - Analyst Assignment & Handoffs (Admins): Assign an analyst (increments
-       analyst workload and advances Open -> Assigned), reassign, or end an
+     - Analyst Assignment & Handoffs (Admins): Assign an analyst (inserts into
+       incident_assignment with normalized role_id, advances Open -> Assigned,
+       and updates derived workload in v_analyst_workload), reassign, or end an
        assignment (recorded via ended_at / ended_by without losing history).
+     - Intelligent Recommendations: Weighted multi-factor scoring (expertise,
+       availability, historical resolution performance, and similar-type experience).
      - Investigation Timeline: Append chronological notes via POST /actions.
   3. Evidence (Impacted Assets & Threat Actors):
      - Link organizational assets with contextual impact_type (incident_assets).
@@ -225,9 +238,34 @@ and High-Contrast Light Mode:
 - Location: http://127.0.0.1:5173/reports (Admin only)
 - What it does:
   - Displays SOC aggregations (by severity, status, type, monthly trends,
-    analyst workload, and SLA breaches).
+    derived analyst workload, and SLA breaches evaluated against pinned
+    sla_policies versions).
   - Supports CSV export (GET /api/reports/incidents.csv) with formula-injection
     escaping (prefixing leading =, +, -, @ with ').
+
+4.10. READ-ONLY SQL CONSOLE (/sql-console) - ADMIN ONLY
+-------------------------------------------------------
+- Location: http://127.0.0.1:5173/sql-console (Admin only)
+- What it does:
+  - Allows administrators to execute ad-hoc read-only SELECT / WITH CTE
+    queries directly against the live PostgreSQL 16 database and view tabular
+    results in the UI.
+  - Security Guardrails: Executes inside SET LOCAL TRANSACTION READ ONLY with
+    a statement_timeout, blocks DML/DDL (INSERT, UPDATE, DELETE, DROP, ALTER),
+    blocks stacked queries and FOR UPDATE locking, and blocks sensitive columns
+    such as password_hash.
+
+4.11. DATABASE INTELLIGENCE LAB (/db-lab) - ADMIN ONLY
+------------------------------------------------------
+- Location: http://127.0.0.1:5173/db-lab (Admin only)
+- What it does:
+  - Provides a 12-tab interactive DBMS workbench connected to the live schema:
+    Overview, Interactive ER Diagram (22 entities + FK relationships), Schema
+    Explorer, Normalization Lab (table-by-table FDs, candidate keys, closures,
+    UNF->1NF->2NF->3NF->BCNF->4NF examples, anomalies, lossless join checks),
+    SQL Playground, EXPLAIN ANALYZE Query Profiler, Transaction/Savepoint Sim,
+    Concurrency/Locking Lab, Integrity Constraint Lab, Security & RLS, Hybrid
+    PostgreSQL+MongoDB Outbox Explorer, and Backup Manifests.
 
 
 ================================================================================
@@ -246,6 +284,8 @@ View Threat Actor Catalog   | Yes         | Yes                 | No
 View Audit Logs (/audit)    | All Logs    | Assigned Case Only  | Hidden (403)
 Verify Audit Chain Button   | Yes         | No                  | No
 Reports & CSV (/reports)    | Yes         | Hidden (403)        | Hidden (403)
+SQL Console (/sql-console)  | Yes         | Hidden (403)        | Hidden (403)
+Database Lab (/db-lab)      | Yes         | Hidden (403)        | Hidden (403)
 Sensitive Field Redaction   | None        | None                | Actions, analysts,
                             |             |                     | assets redacted
 
@@ -259,40 +299,51 @@ attackers cannot enumerate valid IDs.
 6. HOW THE SYSTEM WORKS UNDER THE HOOD
 ================================================================================
 
-6.1. Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0)
-- PostgreSQL handles transactional ACID workflows, 3NF relationships, and the
-  SHA-256 audit ledger.
-- MongoDB handles flexible JSON telemetry documents linked by incident_id.
-- FastAPI coordinates cross-database integrity by locking and verifying the
-  incident in PostgreSQL before writing telemetry to MongoDB.
+6.1. Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0 + Event Outbox)
+- PostgreSQL handles transactional ACID workflows, 3NF/BCNF relationships, and
+  the SHA-256 audit ledger.
+- MongoDB handles flexible JSON telemetry documents linked by incident_id with
+  $jsonSchema validation and $text indexing.
+- Transactional Outbox (event_outbox) ensures reliable eventual consistency
+  between PostgreSQL and MongoDB without distributed two-phase commit (2PC).
 
-6.2. Dual-Layer Validation
+6.2. Dual-Layer Validation (Pydantic v2 + PostgreSQL DDL & Triggers)
 - API Layer (Pydantic v2): Strict field lengths, EmailStr, positive IDs,
   IPv4/IPv6 validation, and extra-field rejection (RequestModel).
-- Database Layer (PostgreSQL DDL): Primary keys, unique indexes, foreign keys
-  (ON DELETE RESTRICT / CASCADE), and CHECK constraints (workload >= 0,
-  response_sla_hours > 0, resolution_sla_hours >= response_sla_hours,
-  resolved_date >= reported_date, assignment_valid_end).
+- Database Layer (PostgreSQL DDL & Triggers): Primary keys, unique indexes,
+  foreign keys (ON DELETE RESTRICT / CASCADE), CHECK constraints
+  (resolution_hours >= response_hours, resolved_date >= reported_date,
+  assignment_valid_end, asset_ip_window_valid), and 5 active triggers:
+  * trg_validate_incident_transition (lifecycle state machine)
+  * trg_validate_analyst_role (ensures analysts have ANALYST role)
+  * trg_enforce_single_primary_analyst (concurrency-safe Primary Analyst lock)
+  * trg_validate_incident_sla_policy (keeps incidents.severity_id & sla_policy_id aligned)
+  * trg_audit_logs_immutable (blocks UPDATE/DELETE on audit_logs)
 
 6.3. Incident Lifecycle State Machine & Assignment History
    [Open] ---> [Assigned] ---> [Under Investigation] ---> [In Progress] ---> [Resolved] ---> [Closed]
 - Moving Open -> Assigned requires at least one active assignment (ended_at IS NULL).
 - Resolved incidents can only transition to Closed; Closed incidents are locked.
-- Resolving an incident locks active analysts in user_id order and safely
-  decrements workload.
+- Resolving an incident automatically closes active assignments (ended_at/ended_by),
+  and analyst workload is derived dynamically via v_analyst_workload without any
+  redundant stored workload counter.
 
 6.4. Machine Learning Severity Advisory
 - Local scikit-learn pipeline (TfidfVectorizer + LogisticRegression) trained on
   backend/app/ml/training_data.csv and cached in severity_model.joblib.
 - Advisory only: the human reporter selects the final severity.
 
-6.5. Cryptographic SHA-256 Audit Hash Chain
+6.5. Cryptographic SHA-256 Audit Hash Chain & HMAC Checkpoints
 - Serialized via PostgreSQL transactional advisory lock:
   SELECT pg_advisory_xact_lock(0x43494D5341554449);
 - Hash = SHA-256(prev_hash + canonical_json(incident_id, performed_by,
   action_type, action_data, timestamp)).
+- Protected from tampering by trg_audit_logs_immutable and anchored by
+  HMAC-signed audit_checkpoints.
 
-6.6. API Security Controls
+6.6. API & Database Security Controls
+- PostgreSQL RBAC roles (cims_app, cims_admin, cims_analyst, cims_reporter) and
+  Row-Level Security policy p_incidents_rbac on incidents.
 - HTTP Security Headers middleware on all FastAPI responses:
   X-Content-Type-Options: nosniff, X-Frame-Options: DENY,
   Referrer-Policy: strict-origin-when-cross-origin, Cache-Control: no-store.
