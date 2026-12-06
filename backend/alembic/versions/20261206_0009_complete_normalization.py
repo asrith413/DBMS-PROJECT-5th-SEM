@@ -76,7 +76,24 @@ def upgrade() -> None:
             """
         )
 
-        # 3. Ensure every analyst has normalized expertise row(s); do not invent proficiency/experience
+    # 3a. Allow NULL for unverified analyst_expertise proficiency/experience before backfill
+    op.alter_column("analyst_expertise", "proficiency_level", existing_type=sa.Integer(), nullable=True)
+    op.alter_column("analyst_expertise", "years_of_experience", existing_type=sa.Integer(), nullable=True)
+    op.drop_constraint("proficiency_range", "analyst_expertise", type_="check")
+    op.drop_constraint("experience_nonnegative", "analyst_expertise", type_="check")
+    op.create_check_constraint(
+        "proficiency_range",
+        "analyst_expertise",
+        "proficiency_level IS NULL OR (proficiency_level BETWEEN 1 AND 5)",
+    )
+    op.create_check_constraint(
+        "experience_nonnegative",
+        "analyst_expertise",
+        "years_of_experience IS NULL OR years_of_experience >= 0",
+    )
+
+    if not context.is_offline_mode():
+        # 3b. Ensure every analyst has normalized expertise row(s); do not invent proficiency/experience
         op.execute(
             """
             INSERT INTO expertise (expertise_name, description)
@@ -144,22 +161,6 @@ def upgrade() -> None:
             WHERE i.sla_policy_id IS NULL;
             """
         )
-
-    # 6. Allow NULL for unverified analyst_expertise proficiency/experience
-    op.alter_column("analyst_expertise", "proficiency_level", existing_type=sa.Integer(), nullable=True)
-    op.alter_column("analyst_expertise", "years_of_experience", existing_type=sa.Integer(), nullable=True)
-    op.drop_constraint("proficiency_range", "analyst_expertise", type_="check")
-    op.drop_constraint("experience_nonnegative", "analyst_expertise", type_="check")
-    op.create_check_constraint(
-        "proficiency_range",
-        "analyst_expertise",
-        "proficiency_level IS NULL OR (proficiency_level BETWEEN 1 AND 5)",
-    )
-    op.create_check_constraint(
-        "experience_nonnegative",
-        "analyst_expertise",
-        "years_of_experience IS NULL OR years_of_experience >= 0",
-    )
 
     # 7. Enforce NOT NULL on normalized FKs and temporal uniqueness indexes
     op.alter_column("assets", "asset_type_id", existing_type=sa.Integer(), nullable=False)
