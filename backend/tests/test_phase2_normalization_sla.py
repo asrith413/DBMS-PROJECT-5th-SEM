@@ -9,14 +9,10 @@ def test_temporal_sla_policy_preserves_historical_incident_targets(context):
     incident = context["incident"]
     severity = incident.severity
 
-    v1 = SlaPolicy(
-        severity_id=severity.severity_id,
-        version=1,
-        response_hours=8,
-        resolution_hours=72,
-        effective_from=datetime.now(timezone.utc) - timedelta(days=30),
-        effective_until=datetime.now(timezone.utc) - timedelta(days=1),
-    )
+    v1 = incident.sla_policy
+    v1.effective_from = datetime.now(timezone.utc) - timedelta(days=30)
+    v1.effective_until = datetime.now(timezone.utc) - timedelta(days=1)
+
     v2 = SlaPolicy(
         severity_id=severity.severity_id,
         version=2,
@@ -25,7 +21,7 @@ def test_temporal_sla_policy_preserves_historical_incident_targets(context):
         effective_from=datetime.now(timezone.utc) - timedelta(days=1),
         effective_until=None,
     )
-    db.add_all([v1, v2])
+    db.add(v2)
     db.flush()
 
     incident.sla_policy_id = v1.policy_id

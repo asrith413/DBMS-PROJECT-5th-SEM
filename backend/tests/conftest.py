@@ -17,10 +17,26 @@ from sqlalchemy.pool import StaticPool
 from app.database.mongodb import get_security_logs_collection
 from app.database.postgres import get_db
 from app.main import app
-from app.models import Analyst, Asset, Incident, IncidentStatus, IncidentType, Role, Severity, User
+from app.models import (
+    Analyst,
+    Asset,
+    AssetNetworkAddress,
+    Incident,
+    IncidentStatus,
+    IncidentType,
+    Role,
+    Severity,
+    SlaPolicy,
+    User,
+)
 from app.models.base import Base
 from app.services.audit_service import create_audit_log
 from app.services.auth_service import clear_revoked_tokens, hash_password
+from app.services.normalization_service import (
+    resolve_asset_type_id,
+    resolve_department_id,
+    sync_analyst_expertise,
+)
 from app.services.rate_limiter import reset_rate_limiter
 
 
@@ -45,46 +61,72 @@ def context():
     TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     db = TestingSession()
 
+    sec_dept = resolve_department_id(db, department_name="Security")
+    soc_dept = resolve_department_id(db, department_name="SOC")
+    fin_dept = resolve_department_id(db, department_name="Finance")
     admin = User(
         name="Test Admin",
         email="admin@cims.edu",
         password_hash=hash_password(TEST_PASSWORD),
         role=Role.ADMIN,
-        department="Security",
+        department_id=sec_dept,
     )
     analyst_user = User(
         name="Test Analyst",
         email="analyst@cims.edu",
         password_hash=hash_password(TEST_PASSWORD),
         role=Role.ANALYST,
-        department="SOC",
+        department_id=soc_dept,
     )
     reporter = User(
         name="Test Reporter",
         email="reporter@cims.edu",
         password_hash=hash_password(TEST_PASSWORD),
         role=Role.REPORTER,
-        department="Finance",
+        department_id=fin_dept,
     )
     db.add_all([admin, analyst_user, reporter])
     db.flush()
-    analyst = Analyst(user_id=analyst_user.user_id, expertise="Identity security", workload=0)
+    analyst = Analyst(user_id=analyst_user.user_id)
     incident_type = IncidentType(name="Phishing", description="Credential theft attempts")
-    medium = Severity(level="Medium", response_sla_hours=8, resolution_sla_hours=72)
-    critical = Severity(level="Critical", response_sla_hours=1, resolution_sla_hours=8)
+    medium = Severity(level="Medium")
+    critical = Severity(level="Critical")
     asset = Asset(
         name="Finance Laptop",
-        type="Employee Laptop",
-        ip_address="10.1.1.25",
-        department="Finance",
+        asset_type_id=resolve_asset_type_id(db, type_name="Employee Laptop"),
+        department_id=fin_dept,
     )
     db.add_all([analyst, incident_type, medium, critical, asset])
+    db.flush()
+    sync_analyst_expertise(db, analyst_id=analyst.user_id, expertise_text="Identity security")
+    db.add(
+        AssetNetworkAddress(
+            asset_id=asset.asset_id,
+            ip_address="10.1.1.25",
+            interface_name="eth0",
+            is_primary=True,
+        )
+    )
+    med_policy = SlaPolicy(
+        severity_id=medium.severity_id,
+        version=1,
+        response_hours=8,
+        resolution_hours=72,
+    )
+    crit_policy = SlaPolicy(
+        severity_id=critical.severity_id,
+        version=1,
+        response_hours=1,
+        resolution_hours=8,
+    )
+    db.add_all([med_policy, crit_policy])
     db.flush()
     incident = Incident(
         title="Baseline phishing report",
         description="A finance user received a credential harvesting message.",
         type_id=incident_type.type_id,
         severity_id=medium.severity_id,
+        sla_policy_id=med_policy.policy_id,
         reported_by=reporter.user_id,
         status=IncidentStatus.OPEN,
         reported_date=datetime.now(timezone.utc) - timedelta(hours=2),

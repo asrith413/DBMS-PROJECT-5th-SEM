@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Analyst, Incident, IncidentAssignment, IncidentStatus
+from app.services.normalization_service import compute_workload_map
 
 
 DEFAULT_WEIGHTS = {
@@ -58,6 +59,7 @@ def recommend_analysts_for_incident(
     )
     max_resolved = max(resolved_counts.values(), default=1) or 1
     max_similar = max(similar_counts.values(), default=1) or 1
+    workload_map = compute_workload_map(db)
 
     candidates = []
     for analyst in analysts:
@@ -67,7 +69,8 @@ def recommend_analysts_for_incident(
         if overlap == 0 and any(tok in (analyst.expertise or "").lower() for tok in type_tokens):
             expertise_match = 0.75
 
-        availability = max(0.0, min(1.0, (max_capacity - analyst.workload) / max(1, max_capacity)))
+        active_workload = workload_map.get(analyst.user_id, 0)
+        availability = max(0.0, min(1.0, (max_capacity - active_workload) / max(1, max_capacity)))
         performance = min(1.0, (resolved_counts.get(analyst.user_id, 0) / max_resolved) if resolved_counts else 0.5)
         experience = min(1.0, similar_counts.get(analyst.user_id, 0) / max_similar) if similar_counts else 0.0
 
@@ -83,7 +86,7 @@ def recommend_analysts_for_incident(
                 "name": analyst.user.name,
                 "email": analyst.user.email,
                 "expertise": analyst.expertise,
-                "active_workload": analyst.workload,
+                "active_workload": active_workload,
                 "already_assigned": analyst.user_id in active_ids,
                 "score": round(score, 4),
                 "factors": {
@@ -94,7 +97,7 @@ def recommend_analysts_for_incident(
                 },
                 "explanation": (
                     f"Expertise overlap={round(expertise_match * 100)}%, "
-                    f"Capacity={max(0, max_capacity - analyst.workload)}/{max_capacity}, "
+                    f"Capacity={max(0, max_capacity - active_workload)}/{max_capacity}, "
                     f"Resolved={resolved_counts.get(analyst.user_id, 0)}, "
                     f"Similar type={similar_counts.get(analyst.user_id, 0)}"
                 ),

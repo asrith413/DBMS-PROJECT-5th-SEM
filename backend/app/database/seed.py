@@ -7,6 +7,7 @@ from app.models import (
     Action,
     Analyst,
     Asset,
+    AssetNetworkAddress,
     Incident,
     IncidentAsset,
     IncidentAssignment,
@@ -15,11 +16,18 @@ from app.models import (
     IncidentType,
     Role,
     Severity,
+    SlaPolicy,
     ThreatActor,
     User,
 )
 from app.services.audit_service import create_audit_log
 from app.services.auth_service import hash_password
+from app.services.normalization_service import (
+    resolve_asset_type_id,
+    resolve_assignment_role_id,
+    resolve_department_id,
+    sync_analyst_expertise,
+)
 
 
 DEMO_PASSWORD = "CimsDemo123!"
@@ -30,51 +38,58 @@ def seed_relational_data(db: Session) -> dict[str, int | str]:
         return {"status": 0, "message": "Database already contains users; seed skipped."}
 
     now = datetime.now(timezone.utc)
+    dept_ids = {
+        name: resolve_department_id(db, department_name=name)
+        for name in ("Information Security", "Security Operations", "Finance", "Engineering", "IT Operations")
+    }
     users = [
         User(
             name="Aarav Mehta",
             email="admin@cims.edu",
             password_hash=hash_password(DEMO_PASSWORD),
             role=Role.ADMIN,
-            department="Information Security",
+            department_id=dept_ids["Information Security"],
         ),
         User(
             name="Maya Singh",
             email="maya.analyst@cims.edu",
             password_hash=hash_password(DEMO_PASSWORD),
             role=Role.ANALYST,
-            department="Security Operations",
+            department_id=dept_ids["Security Operations"],
         ),
         User(
             name="Noah Fernandes",
             email="noah.analyst@cims.edu",
             password_hash=hash_password(DEMO_PASSWORD),
             role=Role.ANALYST,
-            department="Security Operations",
+            department_id=dept_ids["Security Operations"],
         ),
         User(
             name="Isha Rao",
             email="reporter@cims.edu",
             password_hash=hash_password(DEMO_PASSWORD),
             role=Role.REPORTER,
-            department="Finance",
+            department_id=dept_ids["Finance"],
         ),
         User(
             name="Vikram Shah",
             email="vikram.reporter@cims.edu",
             password_hash=hash_password(DEMO_PASSWORD),
             role=Role.REPORTER,
-            department="Engineering",
+            department_id=dept_ids["Engineering"],
         ),
     ]
     db.add_all(users)
     db.flush()
 
     analysts = [
-        Analyst(user_id=users[1].user_id, expertise="Phishing and identity security"),
-        Analyst(user_id=users[2].user_id, expertise="Malware and network forensics"),
+        Analyst(user_id=users[1].user_id),
+        Analyst(user_id=users[2].user_id),
     ]
     db.add_all(analysts)
+    db.flush()
+    sync_analyst_expertise(db, analyst_id=analysts[0].user_id, expertise_text="Phishing, Identity Security")
+    sync_analyst_expertise(db, analyst_id=analysts[1].user_id, expertise_text="Malware, Network Forensics")
 
     incident_types = [
         IncidentType(name="Phishing", description="Deceptive messages used to steal credentials."),
@@ -84,24 +99,52 @@ def seed_relational_data(db: Session) -> dict[str, int | str]:
         IncidentType(name="Unauthorized Access", description="Access performed without valid authorization."),
     ]
     severities = [
-        Severity(level="Low", response_sla_hours=24, resolution_sla_hours=120),
-        Severity(level="Medium", response_sla_hours=8, resolution_sla_hours=72),
-        Severity(level="High", response_sla_hours=2, resolution_sla_hours=24),
-        Severity(level="Critical", response_sla_hours=1, resolution_sla_hours=8),
+        Severity(level="Low"),
+        Severity(level="Medium"),
+        Severity(level="High"),
+        Severity(level="Critical"),
     ]
-    assets = [
-        Asset(name="Public Web Server", type="Web Server", ip_address="10.20.1.10", department="Engineering"),
-        Asset(name="Customer Database", type="Database Server", ip_address="10.20.2.15", department="Engineering"),
-        Asset(name="Finance Laptop 24", type="Employee Laptop", ip_address="10.30.5.24", department="Finance"),
-        Asset(name="Edge Firewall", type="Firewall", ip_address="10.20.0.1", department="Information Security"),
-        Asset(name="Corporate LAN", type="Internal Network", ip_address="10.30.0.0/16", department="IT Operations"),
+    db.add_all(severities)
+    db.flush()
+    sla_specs = [(24, 120), (8, 72), (2, 24), (1, 8)]
+    sla_policies = [
+        SlaPolicy(
+            severity_id=sev.severity_id,
+            version=1,
+            response_hours=resp_h,
+            resolution_hours=res_h,
+            created_by=users[0].user_id,
+        )
+        for sev, (resp_h, res_h) in zip(severities, sla_specs)
     ]
+    db.add_all(sla_policies)
+    db.flush()
+
+    asset_specs = [
+        ("Public Web Server", "Web Server", "10.20.1.10", "Engineering"),
+        ("Customer Database", "Database Server", "10.20.2.15", "Engineering"),
+        ("Finance Laptop 24", "Employee Laptop", "10.30.5.24", "Finance"),
+        ("Edge Firewall", "Firewall", "10.20.0.1", "Information Security"),
+        ("Corporate LAN", "Internal Network", "10.30.0.0/16", "IT Operations"),
+    ]
+    assets: list[Asset] = []
+    for name, type_name, ip_addr, dept_name in asset_specs:
+        asset = Asset(
+            name=name,
+            asset_type_id=resolve_asset_type_id(db, type_name=type_name),
+            department_id=dept_ids[dept_name],
+        )
+        db.add(asset)
+        db.flush()
+        db.add(AssetNetworkAddress(asset_id=asset.asset_id, ip_address=ip_addr, interface_name="eth0", is_primary=True))
+        assets.append(asset)
+
     actors = [
         ThreatActor(alias="Unknown Credential Harvester", description="Unattributed actor operating phishing pages."),
         ThreatActor(alias="Night Sparrow", description="Demonstration ransomware affiliate group."),
         ThreatActor(alias="External Scanner", description="Unattributed automated reconnaissance source."),
     ]
-    db.add_all(incident_types + severities + assets + actors)
+    db.add_all(incident_types + actors)
     db.flush()
 
     incident_specs = [
@@ -121,6 +164,7 @@ def seed_relational_data(db: Session) -> dict[str, int | str]:
             description=description,
             incident_type=incident_types[type_index],
             severity=severities[severity_index],
+            sla_policy_id=sla_policies[severity_index].policy_id,
             reporter=users[reporter_index],
             status=status,
             reported_date=now - timedelta(hours=age_hours),
@@ -130,19 +174,28 @@ def seed_relational_data(db: Session) -> dict[str, int | str]:
     db.add_all(incidents)
     db.flush()
 
+    role_ids = {
+        name: resolve_assignment_role_id(db, role_name=name)
+        for name in (
+            "Primary Analyst",
+            "Identity Specialist",
+            "Forensic Analyst",
+            "Database Specialist",
+            "Network Analyst",
+        )
+    }
     assignments = [
-        IncidentAssignment(incident_id=incidents[0].incident_id, analyst_id=analysts[0].user_id, role="Primary Analyst", assigned_date=incidents[0].reported_date + timedelta(minutes=30)),
-        IncidentAssignment(incident_id=incidents[1].incident_id, analyst_id=analysts[1].user_id, role="Primary Analyst", assigned_date=incidents[1].reported_date + timedelta(minutes=20)),
-        IncidentAssignment(incident_id=incidents[2].incident_id, analyst_id=analysts[0].user_id, role="Identity Specialist", assigned_date=incidents[2].reported_date + timedelta(minutes=15)),
-        IncidentAssignment(incident_id=incidents[3].incident_id, analyst_id=analysts[1].user_id, role="Forensic Analyst", assigned_date=incidents[3].reported_date + timedelta(minutes=10)),
-        IncidentAssignment(incident_id=incidents[5].incident_id, analyst_id=analysts[0].user_id, role="Primary Analyst", assigned_date=incidents[5].reported_date + timedelta(minutes=30)),
-        IncidentAssignment(incident_id=incidents[6].incident_id, analyst_id=analysts[0].user_id, role="Primary Analyst", assigned_date=incidents[6].reported_date + timedelta(minutes=20)),
-        IncidentAssignment(incident_id=incidents[6].incident_id, analyst_id=analysts[1].user_id, role="Database Specialist", assigned_date=incidents[6].reported_date + timedelta(minutes=25)),
-        IncidentAssignment(incident_id=incidents[7].incident_id, analyst_id=analysts[1].user_id, role="Network Analyst", assigned_date=incidents[7].reported_date + timedelta(minutes=30)),
+        IncidentAssignment(incident_id=incidents[0].incident_id, analyst_id=analysts[0].user_id, role_id=role_ids["Primary Analyst"], assigned_date=incidents[0].reported_date + timedelta(minutes=30)),
+        IncidentAssignment(incident_id=incidents[1].incident_id, analyst_id=analysts[1].user_id, role_id=role_ids["Primary Analyst"], assigned_date=incidents[1].reported_date + timedelta(minutes=20)),
+        IncidentAssignment(incident_id=incidents[2].incident_id, analyst_id=analysts[0].user_id, role_id=role_ids["Identity Specialist"], assigned_date=incidents[2].reported_date + timedelta(minutes=15)),
+        IncidentAssignment(incident_id=incidents[3].incident_id, analyst_id=analysts[1].user_id, role_id=role_ids["Forensic Analyst"], assigned_date=incidents[3].reported_date + timedelta(minutes=10)),
+        IncidentAssignment(incident_id=incidents[5].incident_id, analyst_id=analysts[0].user_id, role_id=role_ids["Primary Analyst"], assigned_date=incidents[5].reported_date + timedelta(minutes=30)),
+        IncidentAssignment(incident_id=incidents[6].incident_id, analyst_id=analysts[0].user_id, role_id=role_ids["Primary Analyst"], assigned_date=incidents[6].reported_date + timedelta(minutes=20)),
+        IncidentAssignment(incident_id=incidents[6].incident_id, analyst_id=analysts[1].user_id, role_id=role_ids["Database Specialist"], assigned_date=incidents[6].reported_date + timedelta(minutes=25)),
+        IncidentAssignment(incident_id=incidents[7].incident_id, analyst_id=analysts[1].user_id, role_id=role_ids["Network Analyst"], assigned_date=incidents[7].reported_date + timedelta(minutes=30)),
     ]
     db.add_all(assignments)
-    analysts[0].workload = 3
-    analysts[1].workload = 3
+    db.flush()
 
     asset_links = [
         IncidentAsset(incident_id=incidents[0].incident_id, asset_id=assets[2].asset_id, impact_type="Credentials targeted"),

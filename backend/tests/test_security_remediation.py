@@ -259,13 +259,24 @@ def test_analyst_asset_inventory_is_limited_to_assigned_incidents(
     )
     assert link.status_code == 201, link.text
 
+    from app.models import AssetNetworkAddress
+    from app.services.normalization_service import resolve_asset_type_id, resolve_department_id
+
     unrelated = Asset(
         name="Unrelated Internal Asset",
-        type="Server",
-        ip_address="192.0.2.90",
-        department="Operations",
+        asset_type_id=resolve_asset_type_id(context["db"], type_name="Server"),
+        department_id=resolve_department_id(context["db"], department_name="Operations"),
     )
     context["db"].add(unrelated)
+    context["db"].flush()
+    context["db"].add(
+        AssetNetworkAddress(
+            asset_id=unrelated.asset_id,
+            ip_address="192.0.2.90",
+            interface_name="eth0",
+            is_primary=True,
+        )
+    )
     context["db"].commit()
 
     response = client.get("/assets", headers=analyst_headers)
@@ -308,10 +319,12 @@ def test_reporter_incident_detail_hides_sensitive_relations(
     db.add(threat_actor)
     db.flush()
 
+    from app.services.normalization_service import resolve_assignment_role_id
+
     assignment = IncidentAssignment(
         incident_id=incident_id,
         analyst_id=context["analyst_user"].user_id,
-        role="Primary Analyst",
+        role_id=resolve_assignment_role_id(db, role_name="Primary Analyst"),
     )
     asset_link = IncidentAsset(
         incident_id=incident_id,

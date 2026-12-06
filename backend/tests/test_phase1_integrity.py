@@ -68,11 +68,10 @@ def test_one_active_primary_analyst_per_incident_enforced(
         email="second.analyst@cims.edu",
         password_hash=hash_password(TEST_PASSWORD),
         role=Role.ANALYST,
-        department="SOC",
     )
     db.add(second_user)
     db.flush()
-    second_analyst = Analyst(user_id=second_user.user_id, expertise="Network forensics", workload=0)
+    second_analyst = Analyst(user_id=second_user.user_id)
     db.add(second_analyst)
     db.commit()
 

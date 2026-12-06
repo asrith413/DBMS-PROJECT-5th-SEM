@@ -13,6 +13,7 @@ from app.database.postgres import SessionLocal
 from app.dependencies import AdminUser, DatabaseSession
 from app.models import EventOutbox, Incident
 from app.schemas.common import RequestModel
+from app.services.normalization_catalog import build_normalization_lab_payload
 
 
 router = APIRouter(prefix="/db-lab", tags=["Database Intelligence Lab"])
@@ -35,7 +36,7 @@ PLAYGROUND_QUERIES: dict[str, dict[str, str]] = {
         "title": "LEFT JOIN Zero-Assignment Analyst Workload",
         "concept": "Outer Join + FILTER Aggregation (v_analyst_workload)",
         "explanation": "Preserves analysts with zero active assignments by left-joining incident_assignment.",
-        "sql": "SELECT analyst_id, analyst_name, expertise, stored_workload, derived_active_workload FROM v_analyst_workload",
+        "sql": "SELECT analyst_id, analyst_name, expertise, derived_active_workload FROM v_analyst_workload",
     },
     "window_ranking": {
         "title": "Window Functions (RANK, DENSE_RANK, ROW_NUMBER)",
@@ -44,8 +45,9 @@ PLAYGROUND_QUERIES: dict[str, dict[str, str]] = {
         "sql": (
             "SELECT i.incident_id, s.level AS severity, i.title, i.reported_date, "
             "ROW_NUMBER() OVER (PARTITION BY s.level ORDER BY i.reported_date DESC) AS seq_in_severity, "
-            "DENSE_RANK() OVER (ORDER BY s.resolution_sla_hours ASC) AS urgency_rank "
+            "DENSE_RANK() OVER (ORDER BY sp.resolution_hours ASC) AS urgency_rank "
             "FROM incidents i JOIN severity s ON s.severity_id = i.severity_id "
+            "JOIN sla_policies sp ON sp.policy_id = i.sla_policy_id "
             "ORDER BY urgency_rank, seq_in_severity LIMIT 25"
         ),
     },
@@ -228,7 +230,57 @@ def lab_schema(_: AdminUser, db: DatabaseSession) -> dict[str, Any]:
                 ],
             }
         )
-    return {"entities": entities}
+    relationships = []
+    for ent in entities:
+        for fk in ent["foreign_keys"]:
+            relationships.append(
+                {
+                    "from_table": ent["table_name"],
+                    "from_columns": fk["columns"],
+                    "to_table": fk["referred_table"],
+                    "to_columns": fk["referred_columns"],
+                    "cardinality": "N:1",
+                }
+            )
+    return {"entities": entities, "relationships": relationships}
+
+
+@router.get("/normalization")
+def lab_normalization(_: AdminUser, db: DatabaseSession) -> dict[str, Any]:
+    payload = build_normalization_lab_payload()
+    # Live lossless reconstruction validation against current database
+    inc_raw = db.execute(text("SELECT COUNT(*) FROM incidents")).scalar() or 0
+    inc_joined = (
+        db.execute(
+            text(
+                "SELECT COUNT(*) FROM incidents i "
+                "JOIN incident_types it ON it.type_id = i.type_id "
+                "JOIN severity s ON s.severity_id = i.severity_id "
+                "JOIN sla_policies sp ON sp.policy_id = i.sla_policy_id"
+            )
+        ).scalar()
+        or 0
+    )
+    asset_raw = db.execute(text("SELECT COUNT(*) FROM assets")).scalar() or 0
+    asset_joined = (
+        db.execute(
+            text(
+                "SELECT COUNT(*) FROM assets a "
+                "JOIN asset_types aty ON aty.asset_type_id = a.asset_type_id "
+                "JOIN departments d ON d.department_id = a.department_id"
+            )
+        ).scalar()
+        or 0
+    )
+    payload["live_lossless_check"] = {
+        "incidents_base_count": inc_raw,
+        "incidents_reconstructed_count": inc_joined,
+        "incidents_lossless": inc_raw == inc_joined,
+        "assets_base_count": asset_raw,
+        "assets_reconstructed_count": asset_joined,
+        "assets_lossless": asset_raw == asset_joined,
+    }
+    return payload
 
 
 @router.get("/playground/presets")
@@ -356,16 +408,16 @@ def lab_simulate_integrity(
 ) -> dict[str, Any]:
     scenarios = {
         "duplicate_pk": (
-            "INSERT INTO severity (severity_id, level, response_sla_hours, resolution_sla_hours) VALUES (1, 'Dup', 1, 2)",
+            "INSERT INTO severity (severity_id, level) VALUES (1, 'Dup')",
             "Primary Key Uniqueness",
         ),
         "invalid_fk": (
-            "INSERT INTO incidents (title, description, type_id, severity_id, reported_by, status) VALUES ('FK test', 'Invalid FK test description', 999999, 1, 1, 'Open')",
+            "INSERT INTO incidents (title, description, type_id, severity_id, sla_policy_id, reported_by, status) VALUES ('FK test', 'Invalid FK test description', 999999, 1, 1, 1, 'Open')",
             "Foreign Key Referential Integrity",
         ),
         "check_sla": (
-            "INSERT INTO severity (level, response_sla_hours, resolution_sla_hours) VALUES ('BadSLA', 20, 5)",
-            "CHECK Constraint (resolution_sla_hours >= response_sla_hours)",
+            "INSERT INTO sla_policies (severity_id, version, response_hours, resolution_hours) VALUES (1, 999, 20, 5)",
+            "CHECK Constraint (resolution_hours >= response_hours)",
         ),
         "not_null": (
             "INSERT INTO incident_types (name, description) VALUES (NULL, 'Missing name')",

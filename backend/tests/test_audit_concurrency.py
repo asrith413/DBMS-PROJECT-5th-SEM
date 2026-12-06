@@ -48,24 +48,32 @@ def sqlite_sessions(tmp_path: Path):
 
 
 def _create_minimum_incident(session_factory) -> tuple[int, int]:
+    from app.models import SlaPolicy
+    from app.services.normalization_service import resolve_department_id
+
     with session_factory() as db:
+        dept_id = resolve_department_id(db, department_name="Security")
         reporter = User(
             name="Audit Reporter",
             email="audit-reporter@example.test",
             password_hash="unused-test-password-hash",
             role=Role.REPORTER,
-            department="Security",
+            department_id=dept_id,
         )
         incident_type = IncidentType(
             name="Audit regression",
             description="Incident type used by audit regression tests.",
         )
-        severity = Severity(
-            level="Medium",
-            response_sla_hours=8,
-            resolution_sla_hours=24,
-        )
+        severity = Severity(level="Medium")
         db.add_all([reporter, incident_type, severity])
+        db.flush()
+        policy = SlaPolicy(
+            severity_id=severity.severity_id,
+            version=1,
+            response_hours=8,
+            resolution_hours=24,
+        )
+        db.add(policy)
         db.flush()
 
         incident = Incident(
@@ -73,6 +81,7 @@ def _create_minimum_incident(session_factory) -> tuple[int, int]:
             description="Minimum incident required by the audit foreign keys.",
             type_id=incident_type.type_id,
             severity_id=severity.severity_id,
+            sla_policy_id=policy.policy_id,
             reported_by=reporter.user_id,
             status=IncidentStatus.OPEN,
             reported_date=datetime.now(timezone.utc),

@@ -1,86 +1,65 @@
-# Database Normalization (1NF, 2NF, 3NF)
+# CIMS 2.0 — Complete Database Normalization Report
 
-**Project**: Cybersecurity Incident Management System (CIMS)  
-**Academic Level**: 5th Semester B.Tech / B.E. Computer Science & Engineering (DBMS Evaluation)  
-**Database**: PostgreSQL 16 (Authoritative Relational Store)  
-
-> [!NOTE]
-> For the complete tabular layout with sample data records, junction tables, and joined SQL views matching evaluation sheets, refer to [NORMALIZATION_TABLES.md](file:///e:/DBMS%20PROJECT%205th%20SEM/docs/NORMALIZATION_TABLES.md) and [DBMS_ANALYSIS.md](file:///e:/DBMS%20PROJECT%205th%20SEM/docs/DBMS_ANALYSIS.md).
+**Branch:** `feature/cims-v2-normalization`  
+**Target Schema:** PostgreSQL 16 (`20261206_0009`) + MongoDB 8.0 (`cims_logs`)
 
 ---
 
-## 1. First Normal Form (1NF)
+## 1. Before-and-After Comparison
 
-### Academic Definition
-A relation is in **First Normal Form (1NF)** if:
-1. Every attribute contains only **atomic** (indivisible) values.
-2. There are **no repeating groups** or multivalued arrays stored within a single row.
-3. Each record is uniquely identified by a Primary Key.
-
-### Application in CIMS
-In unnormalized systems, an incident record frequently stores comma-separated strings for affected assets, assigned analysts, or IP addresses (e.g. `affected_assets: "10, 24"`, `analysts: "Maya, Noah"`).
-
-**How CIMS Satisfies 1NF**:
-- Delimited text strings are completely eliminated.
-- Every asset relationship is stored as an individual row in `incident_assets`.
-- Every analyst assignment is stored as an individual row in `incident_assignment`.
-- Every investigative step is stored as a discrete tuple in `actions`.
-- In `assets`, `ip_address` stores exactly one IPv4 or IPv6 string, backed by an RFC-compliant regex validator and unique index.
-
----
-
-## 2. Second Normal Form (2NF)
-
-### Academic Definition
-A relation is in **Second Normal Form (2NF)** if:
-1. It is in First Normal Form (1NF).
-2. It has **no partial functional dependencies**—every non-prime attribute is fully functionally dependent on the *entire* candidate key.
-
-*Note*: In tables with a single-column primary key, partial dependencies cannot exist. 2NF specifically governs tables with **composite candidate keys**.
-
-### Application in CIMS (Junction Tables)
-- **`incident_assets`**:
-  - Composite Key: `(incident_id, asset_id)`
-  - Non-Key Attribute: `impact_type` (e.g., `"Credentials targeted"`, `"Endpoint compromised"`)
-  - Dependency: $\{ \text{incident\_id}, \text{asset\_id} \} \to \text{impact\_type}$. `impact_type` describes how that specific asset was affected during that specific incident; it does not depend on `asset_id` alone or `incident_id` alone.
-- **`incident_threat_actors`**:
-  - Composite Key: `(incident_id, actor_id)`
-  - Non-Key Attributes: *None* (all attributes are part of the primary key).
-- **`incident_assignment`**:
-  - Surrogate Key `assignment_id` with a database-enforced unique constraint on `(incident_id, analyst_id)`. Non-key attributes `role` and `assigned_date` depend fully on the assignment.
-
----
-
-## 3. Third Normal Form (3NF)
-
-### Academic Definition
-A relation is in **Third Normal Form (3NF)** if:
-1. It is in Second Normal Form (2NF).
-2. There are **no transitive functional dependencies**—no non-prime attribute is functionally dependent on another non-prime attribute ($X \to Y$ and $Y \to Z$).
-
-### Application in CIMS (Lookup & Identity Separation)
-Non-key attributes describe *only* their table's primary key:
-
-1. **Incident Classifications (`incident_types`)**:
-   - `type_id \to (\text{name}, \text{description})` is isolated in `incident_types`.
-   - `incidents.type_id` references `incident_types.type_id` via foreign key with `ON DELETE RESTRICT`.
-   - Prevents update anomalies if a category description changes.
-2. **Severity and SLA Policies (`severity`)**:
-   - `severity_id \to (\text{level}, \text{response\_sla\_hours}, \text{resolution\_sla\_hours})` is isolated in `severity`.
-   - Prevents inconsistent SLA definitions across incidents.
-3. **Analyst Workload Separation (`users` vs. `analysts`)**:
-   - `users` stores core identity, authentication hashes, and roles.
-   - `analysts` stores SOC-specific operational fields (`expertise`, `workload`) in a 1:1 relationship with `ON DELETE CASCADE`.
-   - Prevents nullable operational columns for general employees or administrators.
-4. **Asset Inventory (`assets`)**:
-   - Asset metadata (`name`, `type`, `department`, `ip_address`) belongs exclusively to `assets`, rather than being duplicated inside incident or junction tables.
-
----
-
-## 4. Anomaly Elimination Summary
-
-| Anomaly Type | Unnormalized Risk | CIMS 3NF Protection |
+| Metric | Before (`20261206_0008`) | After (`20261206_0009`) |
 |---|---|---|
-| **Insertion Anomaly** | Cannot create a new incident type or severity SLA policy without first creating an incident. | `incident_types` and `severity` exist independently; new categories can be added anytime. |
-| **Update Anomaly** | Changing an asset's IP or an analyst's name requires updating hundreds of incident rows. | Updated in exactly 1 row in `assets` or `users`; all relational views reflect the change immediately. |
-| **Deletion Anomaly** | Deleting an incident permanently erases the associated asset record or threat actor intelligence. | `ON DELETE RESTRICT` on master tables protects organizational assets and threat intelligence catalogs. |
+| Application Tables | 22 | 22 (zero unnecessary table bloat) |
+| Redundant Legacy Columns Removed | 0 | **9** (`users.department`, `assets.type`, `assets.department`, `assets.ip_address`, `analysts.expertise`, `analysts.workload`, `incident_assignment.role`, `severity.response_sla_hours`, `severity.resolution_sla_hours`) |
+| Tables Satisfying 3NF or Higher | 18 | **22 / 22** (including 3 justified historical/event exceptions) |
+| Tables Satisfying BCNF | 16 | **19 / 22** |
+| Documented Historical / Operational Exceptions | 3 | **3** (`audit_logs`, `audit_checkpoints`, `event_outbox`) + 1 justified 3NF temporal policy reference (`incidents`) |
+| Authoritative Views Updated | 11 (8 used legacy columns) | **11 / 11** (100% normalized joins & derived workload) |
+
+---
+
+## 2. Normal Form Proofs Across CIMS 2.0
+
+### First Normal Form (1NF)
+- Every column holds an atomic domain value; repeating groups (comma-separated analyst skills, multi-NIC IPs, affected assets, threat actors) are decomposed into `analyst_expertise`, `asset_network_addresses`, `incident_assets`, and `incident_threat_actors`.
+- Intentional JSON domains (`audit_logs.action_data`, `event_outbox.payload`) are immutable forensic/event envelopes rather than unnormalized repeating groups.
+
+### Second Normal Form (2NF)
+- All composite-key relations (`incident_assets(incident_id, asset_id)`, `incident_threat_actors(incident_id, actor_id)`, `analyst_expertise(analyst_id, expertise_id)`) have full functional dependency of every non-prime attribute on the entire composite key.
+
+### Third Normal Form (3NF) & Boyce-Codd Normal Form (BCNF)
+- Removed transitive dependencies `user_id -> department_id -> department`, `asset_id -> asset_type_id -> type`, `asset_id -> department_id -> department`, `assignment_id -> role_id -> role`, and cross-table SLA duplication between `severity` and `sla_policies`.
+- `19` tables satisfy **BCNF** (every nontrivial FD determinant is a superkey).
+- `incidents` is maintained in **3NF** with `trg_validate_incident_sla_policy` enforcing `sla_policy_id -> severity_id` so both current severity and historical SLA policy version are preserved.
+
+### Fourth Normal Form (4NF)
+- Independent multivalued facts on an incident (`assets`, `threat_actors`, `assignments`) and on an analyst (`expertise`) are isolated into separate relations, eliminating multivalued dependencies.
+
+---
+
+## 3. Comprehensive 22-Table Assessment
+
+| Table | Candidate Keys | Functional Dependencies (Summary) | Previous NF | Final NF | Changes Made | Justification |
+|---|---|---|---|---|---|---|
+| `users` | `{user_id}`, `{email}` | `user_id/email -> name, role, department_id, ...` | 2NF | **BCNF** | Dropped `department` | All determinants are CKs |
+| `departments` | `{department_id}`, `{department_name}` | `department_id <-> department_name -> desc, created_at` | BCNF | **BCNF** | Authoritative master | All determinants are CKs |
+| `analysts` | `{user_id}` | `user_id -> user_id` (all-key subtype) | 1NF/2NF | **BCNF** | Dropped `expertise`, `workload` | Skills normalized; workload derived |
+| `expertise` | `{expertise_id}`, `{expertise_name}` | `expertise_id <-> expertise_name -> desc` | BCNF | **BCNF** | Authoritative master | All determinants are CKs |
+| `analyst_expertise` | `{analyst_id, expertise_id}` | `(analyst_id, expertise_id) -> proficiency, experience` | BCNF | **BCNF** | Nullable unverified fields | Composite CK determines all attrs |
+| `incidents` | `{incident_id}` | `incident_id -> all`; `sla_policy_id -> severity_id` | 3NF | **3NF** | `sla_policy_id NOT NULL` + trigger | Preserves historical SLA version |
+| `incident_types` | `{type_id}`, `{name}` | `type_id <-> name -> description` | BCNF | **BCNF** | Unchanged | All determinants are CKs |
+| `severity` | `{severity_id}`, `{level}` | `severity_id <-> level` | 3NF (dup) | **BCNF** | Dropped SLA hour cols | `sla_policies` is sole SLA authority |
+| `sla_policies` | `{policy_id}`, `{severity_id, version}` | `policy_id <-> (severity_id, version) -> hours, window` | BCNF | **BCNF** | 1 active policy partial index | Both CKs are superkeys |
+| `incident_status_history` | `{history_id}` | `history_id -> incident_id, statuses, changed_at` | BCNF | **BCNF** | Unchanged | Immutable transition log |
+| `assets` | `{asset_id}` | `asset_id -> name, asset_type_id, department_id` | 2NF | **BCNF** | Dropped `type`, `department`, `ip_address` | Normalized to master/IP tables |
+| `asset_types` | `{asset_type_id}`, `{type_name}` | `asset_type_id <-> type_name -> desc` | BCNF | **BCNF** | Authoritative master | All determinants are CKs |
+| `asset_network_addresses` | `{address_id}` | `address_id -> asset_id, ip_address, interface, window` | BCNF | **BCNF** | Active primary & active IP indexes | Temporal multi-NIC INET model |
+| `incident_assets` | `{incident_id, asset_id}` | `(incident_id, asset_id) -> impact_type` | BCNF | **BCNF** | Unchanged | Full dependency on composite PK |
+| `incident_assignment` | `{assignment_id}` | `assignment_id -> incident_id, analyst_id, role_id, ...` | 2NF | **BCNF** | Dropped `role`; added trigger | Removed `role_id -> role` |
+| `assignment_roles` | `{role_id}`, `{role_name}` | `role_id <-> role_name -> desc` | BCNF | **BCNF** | Authoritative master | All determinants are CKs |
+| `actions` | `{action_id}` | `action_id -> incident_id, performed_by, desc, date` | BCNF | **BCNF** | Unchanged | Single PK determines all attrs |
+| `threat_actors` | `{actor_id}`, `{alias}` | `actor_id <-> alias -> description` | BCNF | **BCNF** | Unchanged | All determinants are CKs |
+| `incident_threat_actors` | `{incident_id, actor_id}` | All-key relation | BCNF/4NF | **BCNF/4NF** | Unchanged | Isolates M:N threat attribution |
+| `audit_logs` | `{log_id}`, `{hash}`, `{prev_hash}` | `log_id <-> hash <-> prev_hash -> payload, ...` | BCNF* | **BCNF (Snapshot)** | Preserved | Immutable SHA-256 hash chain |
+| `audit_checkpoints` | `{checkpoint_id}` | `checkpoint_id -> last_log_id, count, head_hash, sig` | 3NF* | **3NF (Snapshot)** | Preserved | Point-in-time HMAC anchor |
+| `event_outbox` | `{event_id}`, `{idempotency_key}` | `event_id <-> idempotency_key -> payload, status` | BCNF* | **BCNF (Outbox)** | Preserved | Transactional PG->Mongo envelope |

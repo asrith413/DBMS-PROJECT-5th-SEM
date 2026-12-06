@@ -68,6 +68,9 @@ export default function DatabaseLabPage() {
   const [activeTab, setActiveTab] = useState('overview')
   const [overview, setOverview] = useState(null)
   const [schema, setSchema] = useState([])
+  const [relationships, setRelationships] = useState([])
+  const [normalization, setNormalization] = useState(null)
+  const [selectedNormTable, setSelectedNormTable] = useState('users')
   const [selectedEntity, setSelectedEntity] = useState('incidents')
   const [erZoom, setErZoom] = useState(1)
   const [presets, setPresets] = useState([])
@@ -85,12 +88,14 @@ export default function DatabaseLabPage() {
   useEffect(() => {
     let active = true
     setLoading(true)
-    Promise.all([api.dbLab.overview(), api.dbLab.schema(), api.dbLab.presets()])
-      .then(([ov, sc, pr]) => {
+    Promise.all([api.dbLab.overview(), api.dbLab.schema(), api.dbLab.presets(), api.dbLab.normalization()])
+      .then(([ov, sc, pr, nm]) => {
         if (!active) return
         setOverview(ov)
         setSchema(sc.entities || [])
+        setRelationships(sc.relationships || [])
         setPresets(pr || [])
+        setNormalization(nm || null)
       })
       .catch((err) => { if (active) setError(err) })
       .finally(() => { if (active) setLoading(false) })
@@ -205,11 +210,11 @@ export default function DatabaseLabPage() {
       )}
 
       {activeTab === 'er' && (
-        <section className="panel p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <section className="panel space-y-5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-white">Interactive ER Schema Map ({schema.length} Entities)</h2>
-              <p className="text-xs text-slate-400">Click any entity card to inspect its PK/FK columns and relationships.</p>
+              <h2 className="font-semibold text-white">Interactive ER Schema Map ({schema.length} Entities · {relationships.length} FK Relationships)</h2>
+              <p className="text-xs text-slate-400">Click any entity card to inspect its PK/FK columns or review the live foreign-key relationship graph below.</p>
             </div>
             <div className="flex items-center gap-2">
               <Button variant="secondary" icon={ZoomOut} onClick={() => setErZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(1))))}>Zoom Out</Button>
@@ -243,6 +248,22 @@ export default function DatabaseLabPage() {
               ))}
             </div>
           </div>
+          {relationships.length > 0 && (
+            <div className="rounded border border-slate-700/70 bg-navy-950 p-4">
+              <p className="mb-3 font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">
+                Connected Foreign Key Relationships ({relationships.length})
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {relationships.map((rel, idx) => (
+                  <div key={`${rel.from_table}-${rel.to_table}-${idx}`} className="flex items-center justify-between rounded border border-slate-800 bg-navy-900 px-3 py-2 font-mono text-[11px]">
+                    <span className="text-slate-200">{rel.from_table}.{rel.from_columns.join(',')}</span>
+                    <span className="px-2 text-cyan-400">──({rel.cardinality})──▶</span>
+                    <span className="text-emerald-300">{rel.to_table}.{rel.to_columns.join(',')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -295,16 +316,120 @@ export default function DatabaseLabPage() {
         </div>
       )}
 
-      {activeTab === 'normalization' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {NORMALIZATION_STEPS.map((item) => (
-            <article key={item.stage} className="panel p-5">
-              <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">{item.stage}</span>
-              <h3 className="mt-3 text-base font-semibold text-white">{item.title}</h3>
-              <p className="mt-2 rounded bg-navy-950 px-3 py-2 font-mono text-xs text-emerald-300">{item.fd}</p>
-              <p className="mt-3 text-xs leading-6 text-slate-400">{item.explanation}</p>
-            </article>
-          ))}
+      {activeTab === 'normalization' && normalization && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Application Tables" value={normalization.overview.total_tables} icon={Table2} tone="cyan" detail={normalization.overview.analysis_status} />
+            <StatCard label="3NF or Higher" value={normalization.overview.three_nf_or_higher_tables} icon={Layers} tone="green" detail="All core operational tables" />
+            <StatCard label="BCNF Verified" value={normalization.overview.bcnf_tables} icon={ShieldCheck} tone="green" detail={`${normalization.overview.documented_exceptions} justified exceptions`} />
+            <StatCard label="Legacy Columns Removed" value={normalization.overview.removed_legacy_columns.length} icon={Database} tone="amber" detail="Zero redundant text/IP/SLA cols" />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-12">
+            <aside className="panel p-3 lg:col-span-4">
+              <p className="mb-2 px-2 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Table-by-Table Analysis ({normalization.tables.length})
+              </p>
+              <div className="max-h-[420px] space-y-1 overflow-y-auto">
+                {normalization.tables.map((t) => (
+                  <button
+                    key={t.table}
+                    type="button"
+                    onClick={() => setSelectedNormTable(t.table)}
+                    className={`flex w-full items-center justify-between rounded px-3 py-2 font-mono text-xs ${selectedNormTable === t.table ? 'bg-cyan-400/15 text-cyan-300' : 'text-slate-300 hover:bg-white/5'}`}
+                  >
+                    <span>{t.table}</span>
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">{t.normal_form.split(' ')[0]}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+
+            {(() => {
+              const info = normalization.tables.find((t) => t.table === selectedNormTable) || normalization.tables[0]
+              if (!info) return null
+              return (
+                <section className="panel space-y-4 p-5 lg:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-3">
+                    <div>
+                      <h2 className="font-mono text-base font-bold text-white">{info.table}</h2>
+                      <p className="text-xs text-slate-400">{info.classification} · Previous: {info.previous_nf}</p>
+                    </div>
+                    <span className="rounded border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-1 font-mono text-xs font-bold text-emerald-300">
+                      {info.normal_form}
+                    </span>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 font-mono text-xs">
+                    <div className="rounded bg-navy-950 p-3">
+                      <p className="text-[10px] uppercase text-slate-400">Primary &amp; Candidate Keys</p>
+                      <p className="mt-1 text-amber-300">PK: ({info.primary_key.join(', ')})</p>
+                      <p className="mt-1 text-cyan-300">CKs: {info.candidate_keys.map((ck) => `(${ck.join(', ')})`).join(' | ')}</p>
+                    </div>
+                    <div className="rounded bg-navy-950 p-3">
+                      <p className="text-[10px] uppercase text-slate-400">Prime vs Non-Prime Attributes</p>
+                      <p className="mt-1 text-emerald-300">Prime: {info.prime_attributes.join(', ')}</p>
+                      <p className="mt-1 text-slate-300">Non-Prime: {info.non_prime_attributes.length ? info.non_prime_attributes.join(', ') : 'None (all-key)'}</p>
+                    </div>
+                  </div>
+                  <div className="rounded bg-navy-950 p-3 font-mono text-xs">
+                    <p className="text-[10px] uppercase text-slate-400">Functional Dependencies &amp; Closure</p>
+                    <ul className="mt-1 space-y-1 text-emerald-300">
+                      {info.functional_dependencies.map((fd) => <li key={fd}>• {fd}</li>)}
+                    </ul>
+                    <p className="mt-2 text-cyan-300">Closure: {info.attribute_closure_example}</p>
+                  </div>
+                  <p className="text-xs leading-6 text-slate-300"><strong className="text-white">Changes &amp; Justification:</strong> {info.changes_made} {info.justification}</p>
+                  {info.exceptions && (
+                    <p className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                      <strong>Documented Exception:</strong> {info.exceptions}
+                    </p>
+                  )}
+                </section>
+              )
+            })()}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {normalization.examples.map((ex) => (
+              <article key={ex.stage} className="panel p-4">
+                <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">{ex.stage}</span>
+                <h3 className="mt-2 text-sm font-semibold text-white">{ex.title}</h3>
+                <p className="mt-2 rounded bg-navy-950 px-3 py-2 font-mono text-[11px] text-rose-300">Before: {ex.before}</p>
+                <p className="mt-2 rounded bg-navy-950 px-3 py-2 font-mono text-[11px] text-emerald-300">After: {ex.after}</p>
+                <p className="mt-2 text-xs text-slate-400">{ex.reason}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            {normalization.anomalies.map((an) => (
+              <article key={an.type} className="panel p-4">
+                <h3 className="font-mono text-xs font-bold uppercase text-amber-300">{an.type}</h3>
+                <p className="mt-2 text-xs text-rose-300">{an.unnormalized}</p>
+                <p className="mt-2 text-xs text-emerald-300">{an.normalized_fix}</p>
+              </article>
+            ))}
+          </div>
+
+          {normalization.live_lossless_check && (
+            <section className="panel p-5">
+              <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">Live Lossless Join &amp; Dependency Preservation Verification</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 font-mono text-xs">
+                <div className="rounded bg-navy-950 p-3">
+                  <p className="text-slate-400">incidents ⋈ incident_types ⋈ severity ⋈ sla_policies</p>
+                  <p className="mt-1 text-emerald-300">
+                    Base: {normalization.live_lossless_check.incidents_base_count} · Reconstructed: {normalization.live_lossless_check.incidents_reconstructed_count} · Lossless: {String(normalization.live_lossless_check.incidents_lossless)}
+                  </p>
+                </div>
+                <div className="rounded bg-navy-950 p-3">
+                  <p className="text-slate-400">assets ⋈ asset_types ⋈ departments</p>
+                  <p className="mt-1 text-emerald-300">
+                    Base: {normalization.live_lossless_check.assets_base_count} · Reconstructed: {normalization.live_lossless_check.assets_reconstructed_count} · Lossless: {String(normalization.live_lossless_check.assets_lossless)}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       )}
 

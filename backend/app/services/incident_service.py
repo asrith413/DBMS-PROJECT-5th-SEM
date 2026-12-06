@@ -55,19 +55,9 @@ def change_incident_status(
     if new_status == IncidentStatus.RESOLVED:
         incident.resolved_date = now
         active_assignments = [item for item in incident.assignments if item.ended_at is None]
-        analyst_ids = {item.analyst_id for item in active_assignments}
         for item in active_assignments:
             item.ended_at = now
             item.ended_by = performed_by
-        if analyst_ids:
-            analysts = db.scalars(
-                select(Analyst)
-                .where(Analyst.user_id.in_(analyst_ids))
-                .order_by(Analyst.user_id)
-                .with_for_update()
-            ).all()
-            for analyst in analysts:
-                analyst.workload = max(0, analyst.workload - 1)
 
     db.add(
         IncidentStatusHistory(

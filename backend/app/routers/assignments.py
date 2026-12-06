@@ -16,6 +16,7 @@ from app.models.entities import utc_now
 from app.schemas.resources import AssignmentCreate, AssignmentRead, AssignmentReassign
 from app.services.audit_service import create_audit_log
 from app.services.incident_service import serialize_assignment
+from app.services.normalization_service import resolve_assignment_role_id
 from app.services.recommendation_service import recommend_analysts_for_incident
 from app.services.permission_service import (
     load_incident_for_update,
@@ -76,13 +77,29 @@ def assign_incident(
         raise HTTPException(status_code=404, detail="Analyst not found.")
     ensure_no_active_assignment(db, incident.incident_id, analyst.user_id)
 
+    role_name = payload.role.strip()
+    role_id = resolve_assignment_role_id(db, role_name=role_name)
+    if role_name == "Primary Analyst":
+        existing_primary = db.scalar(
+            select(IncidentAssignment.assignment_id)
+            .where(
+                IncidentAssignment.incident_id == incident.incident_id,
+                IncidentAssignment.ended_at.is_(None),
+                IncidentAssignment.role_id == role_id,
+            )
+            .limit(1)
+        )
+        if existing_primary is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="This incident already has an active Primary Analyst.",
+            )
     assignment = IncidentAssignment(
         incident_id=incident.incident_id,
         analyst_id=analyst.user_id,
-        role=payload.role.strip(),
+        role_id=role_id,
     )
     db.add(assignment)
-    analyst.workload += 1
     old_status = incident.status
     if incident.status == IncidentStatus.OPEN:
         incident.status = IncidentStatus.ASSIGNED
@@ -145,14 +162,14 @@ def reassign_incident(
     ended_at = utc_now()
     previous.ended_at = ended_at
     previous.ended_by = current_admin.user_id
-    outgoing = analysts[previous.analyst_id]
-    outgoing.workload = max(0, outgoing.workload - 1)
-    target.workload += 1
+    role_id = resolve_assignment_role_id(
+        db, role_id=(None if payload.role else previous.role_id), role_name=payload.role
+    )
     replacement = IncidentAssignment(
         incident_id=previous.incident_id,
         analyst=target,
         assigned_date=ended_at,
-        role=payload.role or previous.role,
+        role_id=role_id,
     )
     db.add(replacement)
     try:
@@ -189,7 +206,6 @@ def unassign_incident(
     ended_at = utc_now()
     assignment.ended_at = ended_at
     assignment.ended_by = current_admin.user_id
-    analyst.workload = max(0, analyst.workload - 1)
     try:
         create_audit_log(
             db,

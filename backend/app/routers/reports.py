@@ -14,6 +14,7 @@ from app.models import (
     IncidentStatus,
     IncidentType,
     Severity,
+    SlaPolicy,
     User,
 )
 from app.schemas.reports import CountByLabel, DashboardReport
@@ -79,11 +80,11 @@ def dashboard_report(_: AdminUser, db: DatabaseSession) -> DashboardReport:
             select(
                 Incident.reported_date,
                 Incident.resolved_date,
-                Severity.response_sla_hours,
-                Severity.resolution_sla_hours,
+                SlaPolicy.response_hours,
+                SlaPolicy.resolution_hours,
                 first_assign_sq.c.first_assigned_at,
             )
-            .join(Severity, Incident.severity_id == Severity.severity_id)
+            .join(SlaPolicy, Incident.sla_policy_id == SlaPolicy.policy_id)
             .outerjoin(
                 first_assign_sq, first_assign_sq.c.incident_id == Incident.incident_id
             )
@@ -91,13 +92,13 @@ def dashboard_report(_: AdminUser, db: DatabaseSession) -> DashboardReport:
         breach_count = sum(
             (
                 as_utc(first_assigned_at or now)
-                > as_utc(reported_date) + timedelta(hours=response_sla_hours)
+                > as_utc(reported_date) + timedelta(hours=response_hours)
             )
             or (
                 as_utc(resolved_date or now)
-                > as_utc(reported_date) + timedelta(hours=resolution_sla_hours)
+                > as_utc(reported_date) + timedelta(hours=resolution_hours)
             )
-            for reported_date, resolved_date, response_sla_hours, resolution_sla_hours, first_assigned_at in sla_rows
+            for reported_date, resolved_date, response_hours, resolution_hours, first_assigned_at in sla_rows
         )
 
     by_severity = label_counts(
@@ -105,7 +106,7 @@ def dashboard_report(_: AdminUser, db: DatabaseSession) -> DashboardReport:
         select(Severity.level, func.count(Incident.incident_id))
         .outerjoin(Incident)
         .group_by(Severity.severity_id, Severity.level)
-        .order_by(Severity.resolution_sla_hours.desc()),
+        .order_by(Severity.severity_id.asc()),
     )
     by_status = label_counts(
         db,
@@ -133,12 +134,16 @@ def dashboard_report(_: AdminUser, db: DatabaseSession) -> DashboardReport:
         CountByLabel(label=f"{int(year):04d}-{int(month):02d}", count=count)
         for year, month, count in monthly_rows
     ]
-    workload_rows = db.execute(
-        select(User.name, Analyst.workload)
-        .join(Analyst, Analyst.user_id == User.user_id)
-        .order_by(Analyst.workload.desc(), User.name)
+    from app.services.normalization_service import compute_workload_map
+
+    workload_map = compute_workload_map(db)
+    analyst_users = db.execute(
+        select(Analyst.user_id, User.name).join(User, User.user_id == Analyst.user_id)
     ).all()
-    workload = [CountByLabel(label=name, count=count) for name, count in workload_rows]
+    workload = sorted(
+        [CountByLabel(label=name, count=workload_map.get(uid, 0)) for uid, name in analyst_users],
+        key=lambda item: (-item.count, item.label),
+    )
 
     return DashboardReport(
         total_incidents=total,

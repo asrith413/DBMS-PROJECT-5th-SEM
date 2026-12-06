@@ -69,7 +69,6 @@ def test_reassignment_and_unassignment_update_workload_access_and_audit(
     db = context["db"]
     outgoing = context["analyst"]
     incoming = Analyst(
-        expertise="Digital forensics",
         user=User(
             name="Second Analyst",
             email="second.analyst@cims.edu",
@@ -78,6 +77,9 @@ def test_reassignment_and_unassignment_update_workload_access_and_audit(
         ),
     )
     db.add(incoming)
+    db.flush()
+    from app.services.normalization_service import sync_analyst_expertise
+    sync_analyst_expertise(db, analyst_id=incoming.user_id, expertise_text="Digital forensics")
     db.commit()
     incoming_headers = login(client, incoming.user.email)
     incident_id = context["incident"].incident_id
@@ -235,6 +237,7 @@ def test_assigned_analyst_adds_investigation_action(
 def test_sla_calculation_uses_severity_table_values(context):
     incident = context["incident"]
     incident.severity = context["critical"]
+    incident.sla_policy = context["critical"]._active_policy()
     incident.reported_date = datetime.now(timezone.utc) - timedelta(hours=2)
     incident.assignments = []
     result = calculate_sla_status(incident)
