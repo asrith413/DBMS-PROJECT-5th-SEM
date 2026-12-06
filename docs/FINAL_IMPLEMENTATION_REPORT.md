@@ -37,3 +37,11 @@ npm run dev
 ```
 
 Open **http://127.0.0.1:5173/** and log in as `admin@cims.edu` (`CimsDemo123!`) to access **Database Lab** (`/db-lab`) and **SQL Console** (`/sql-console`).
+
+---
+
+## CI Remediation Summary
+
+- Diagnosed GitHub Actions CI run `47651857429` (`docs/CI_FAILURE_ANALYSIS.md`) and resolved the empty-table row-trigger and RLS integration test assumptions in `backend/tests/test_postgres_integration.py`.
+- Reorganized `.github/workflows/ci.yml` into explicit migration validation, migration application, unit tests, PostgreSQL + MongoDB integration tests, JUnit report uploads, and frontend production build.
+- Verified locally on isolated PostgreSQL (`cims_ci_fresh_test`, `cims_ci_upgrade_test`) and MongoDB instances: **83/83 backend tests passed** and **`npm run build` exited 0** (`docs/CI_FIX_REPORT.md`).

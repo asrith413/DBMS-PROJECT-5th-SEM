@@ -19,3 +19,4 @@
 | Phase 11 | Backup & restore utilities | DONE | `scripts/backup_databases.py` (`20261206T123900Z`) |
 | Phase 12 | Academic DBMS documentation | DONE | Architecture, stored procedures, backup, benchmark, final reports |
 | Phase 13 | Final validation & acceptance audit | DONE | Full pytest + PG integration + Vite build verified |
+| CI Fix | Diagnose & resolve GitHub Actions CI failure | DONE | Fixed empty-table trigger/RLS integration tests + separated CI stages (`83 passed`, `vite build` passed) |
