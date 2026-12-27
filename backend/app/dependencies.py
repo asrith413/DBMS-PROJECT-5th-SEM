@@ -7,7 +7,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.postgres import get_db
+from app.database.postgres import get_db, get_readonly_db, set_rls_context
 from app.models import Role, User
 from app.services.auth_service import decode_access_token
 
@@ -32,11 +32,13 @@ def get_current_user(
     user = db.scalar(select(User).where(User.user_id == user_id))
     if user is None:
         raise credentials_error
+    set_rls_context(db, role=user.role.value, user_id=user.user_id)
     return user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
 DatabaseSession = Annotated[Session, Depends(get_db)]
+ReadOnlyDatabaseSession = Annotated[Session, Depends(get_readonly_db)]
 
 
 def require_roles(*allowed_roles: Role) -> Callable[[User], User]:

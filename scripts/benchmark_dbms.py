@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import text  # noqa: E402
-from app.database.postgres import SessionLocal  # noqa: E402
+from app.database.postgres import OwnerSessionLocal  # noqa: E402
 from app.database.mongodb import get_security_logs_collection  # noqa: E402
 
 
@@ -35,7 +35,7 @@ def measure_sql(db, label: str, sql: str, iterations: int = 10) -> dict[str, obj
 
 
 def main() -> None:
-    db = SessionLocal()
+    db = OwnerSessionLocal()
     try:
         queries = [
             ("Incident search (pg_trgm ILIKE)", "SELECT incident_id, title FROM incidents WHERE title ILIKE '%phishing%' LIMIT 50"),

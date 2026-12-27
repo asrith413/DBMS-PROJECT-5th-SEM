@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.database.mongodb import get_security_logs_collection, initialize_mongodb  # noqa: E402
-from app.database.postgres import SessionLocal  # noqa: E402
+from app.database.postgres import OwnerSessionLocal  # noqa: E402
 from app.models import Incident  # noqa: E402
 
 
@@ -21,7 +21,7 @@ def main() -> None:
         "Web application SQL injection",
         "Firewall exploit attempts",
     }
-    with SessionLocal() as db:
+    with OwnerSessionLocal() as db:
         incident_ids = dict(
             db.execute(
                 select(Incident.title, Incident.incident_id).where(

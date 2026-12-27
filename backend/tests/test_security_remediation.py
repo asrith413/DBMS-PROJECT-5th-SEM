@@ -395,11 +395,54 @@ def test_production_settings_reject_default_credentials_and_localhost_cors():
         environment="production",
         jwt_secret_key=STRONG_JWT_SECRET,
         database_url="postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+        app_database_url="postgresql+psycopg://api:Str0ngApi!Pass@db.example.com:5432/cims",
+        readonly_database_url="postgresql+psycopg://ro:Str0ngRo!Pass@db.example.com:5432/cims",
         mongodb_uri="mongodb://user:pass@mongo.example.com:27017/cims_logs?authSource=admin",
         cors_origins="https://soc.example.com",
         _env_file=None,
     )
     assert valid_prod.environment == "production"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"app_database_url": None},
+        {"readonly_database_url": None},
+        {"app_database_url": "postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims"},
+        {"app_database_url": "postgresql+psycopg://api:cims_app_password@db.example.com:5432/cims"},
+    ],
+    ids=["no-app-login", "no-readonly-login", "api-uses-owner", "demo-password"],
+)
+def test_production_settings_require_separate_restricted_database_logins(overrides):
+    values = {
+        "environment": "production",
+        "jwt_secret_key": STRONG_JWT_SECRET,
+        "database_url": "postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+        "app_database_url": "postgresql+psycopg://api:Str0ngApi!Pass@db.example.com:5432/cims",
+        "readonly_database_url": "postgresql+psycopg://ro:Str0ngRo!Pass@db.example.com:5432/cims",
+        "mongodb_uri": "mongodb://user:pass@mongo.example.com:27017/cims_logs?authSource=admin",
+        "cors_origins": "https://soc.example.com",
+    }
+    Settings(**values, _env_file=None)
+    with pytest.raises(ValidationError, match="Production"):
+        Settings(**{**values, **overrides}, _env_file=None)
+
+
+def test_restricted_logins_are_derived_from_the_owner_url_in_development():
+    settings = Settings(
+        jwt_secret_key=STRONG_JWT_SECRET,
+        database_url="postgresql+psycopg://cims:local-secret@127.0.0.1:6543/cims_dev",
+        app_database_url=None,
+        readonly_database_url=None,
+        _env_file=None,
+    )
+    assert settings.runtime_database_url == (
+        "postgresql+psycopg://cims_app_login:cims_app_password@127.0.0.1:6543/cims_dev"
+    )
+    assert settings.console_database_url == (
+        "postgresql+psycopg://cims_readonly_login:cims_readonly_password@127.0.0.1:6543/cims_dev"
+    )
 
 
 def test_http_security_headers_present_on_responses(context):

@@ -97,7 +97,7 @@ jobs:
           TEST_MONGODB_URI: mongodb://127.0.0.1:27017
           MONGODB_URI: mongodb://127.0.0.1:27017
         run: |
-          pytest tests/test_postgres_integration.py -vv --tb=long --junitxml=reports/integration-junit.xml
+          pytest tests/test_postgres_integration.py tests/test_rls_enforcement.py -vv --tb=long --junitxml=reports/integration-junit.xml
 
       - name: Upload backend JUnit test reports
         if: always()

@@ -75,9 +75,9 @@ def create_audit_log(
     timestamp: datetime | None = None,
 ) -> AuditLog:
     _acquire_audit_chain_lock(db)
-    last_record = db.scalar(
-        select(AuditLog).order_by(AuditLog.log_id.desc()).limit(1).with_for_update()
-    )
+    # The advisory lock already serializes writers. A row lock would need the UPDATE
+    # privilege, which the runtime role deliberately lacks on audit_logs.
+    last_record = db.scalar(select(AuditLog).order_by(AuditLog.log_id.desc()).limit(1))
     previous_hash = last_record.hash if last_record else GENESIS_HASH
     record_timestamp = timestamp or datetime.now(timezone.utc)
     canonical_data = canonical_record_data(

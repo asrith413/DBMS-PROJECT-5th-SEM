@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database.mongodb import get_security_logs_collection
-from app.database.postgres import get_db
+from app.database.postgres import get_db, get_readonly_db
 from app.main import app
 from app.models import (
     Analyst,
@@ -153,6 +153,7 @@ def context():
         return collection
 
     app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_readonly_db] = override_db
     app.dependency_overrides[get_security_logs_collection] = override_collection
 
     with TestClient(app) as client:

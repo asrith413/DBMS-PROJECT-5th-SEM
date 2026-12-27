@@ -9,7 +9,7 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.database.mongodb import get_mongo_client, get_security_logs_collection
-from app.database.postgres import SessionLocal
+from app.database.postgres import SessionLocal, set_rls_context
 from app.dependencies import AdminUser, DatabaseSession
 from app.models import EventOutbox, Incident
 from app.schemas.common import RequestModel
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/db-lab", tags=["Database Intelligence Lab"])
 PLAYGROUND_QUERIES: dict[str, dict[str, str]] = {
     "inner_join_3_tables": {
         "title": "INNER JOIN across Incidents, Types & Severity",
-        "concept": "Multi-table 3NF Relational JOIN",
+        "concept": "Multi-table Relational JOIN",
         "explanation": "Reconstructs denormalized incident details from 3 normalized tables without storing redundant type/SLA text.",
         "sql": (
             "SELECT i.incident_id, i.title, it.name AS incident_type, s.level AS severity, i.status "
@@ -364,10 +364,12 @@ def lab_simulate_transaction(_: AdminUser, db: DatabaseSession) -> dict[str, Any
 
 
 @router.post("/simulate/concurrency")
-def lab_simulate_concurrency(_: AdminUser) -> dict[str, Any]:
+def lab_simulate_concurrency(admin: AdminUser) -> dict[str, Any]:
     """Runs two independent sessions to demonstrate PostgreSQL isolation & row locking."""
     s1 = SessionLocal()
     s2 = SessionLocal()
+    for session in (s1, s2):
+        set_rls_context(session, role=admin.role.value, user_id=admin.user_id)
     timeline = []
     try:
         dialect = s1.get_bind().dialect.name
@@ -425,7 +427,7 @@ def lab_simulate_integrity(
         ),
         "audit_immutable": (
             "DELETE FROM audit_logs WHERE log_id = (SELECT MIN(log_id) FROM audit_logs)",
-            "Trigger Enforcement (trg_audit_logs_immutable)",
+            "Least-Privilege REVOKE, backed by trg_audit_logs_immutable",
         ),
     }
     entry = scenarios.get(payload.scenario)
