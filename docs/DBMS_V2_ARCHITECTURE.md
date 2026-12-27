@@ -22,7 +22,7 @@ CIMS 2.0 extends the original CIMS platform into a database-centric hybrid archi
 | Joins & Subqueries | `INNER`, `LEFT` (`v_analyst_workload`), `EXISTS`/`NOT EXISTS`, `INTERSECT`, `WITH RECURSIVE` CTEs in [db_lab.py](../backend/app/routers/db_lab.py) |
 | Views & Stored Functions/Triggers | 11 views, 6 `sp_*` functions, `fn_incident_sla_breached`, `trg_audit_logs_immutable`, `trg_validate_incident_transition`, `trg_validate_analyst_role`, `trg_enforce_single_primary_analyst`, `trg_validate_incident_sla_policy` |
 | Indexing & Query Optimization | B-Tree FK/composite indexes, partial unique indexes (`WHERE ended_at IS NULL`), `pg_trgm` GIN indexes, `EXPLAIN (ANALYZE, BUFFERS)` profiler |
-| ACID, Concurrency & Locking | `SELECT ... FOR UPDATE`, deterministic `user_id` lock ordering, `pg_advisory_xact_lock`, two-session concurrency simulator |
+| ACID, Concurrency & Locking | `SELECT ... FOR UPDATE`, deterministic `user_id` lock ordering, `pg_advisory_xact_lock`, two-session locking simulator, and a write-skew demonstration at `READ COMMITTED`, `REPEATABLE READ` and `SERIALIZABLE` |
 | Database Authorization & RLS | `cims_app`, `cims_readonly`, `cims_auditor`, `cims_reporting`, `p_incidents_rbac` RLS policy on `incidents`; see section 3 |
 | Hybrid NoSQL & Eventual Consistency | Transactional `event_outbox` with idempotent MongoDB upserts and exponential backoff (explicitly documented as eventual consistency, not distributed 2PC) |
 | Backup & Recovery | [scripts/backup_databases.py](../scripts/backup_databases.py) (`pg_dump` + `mongodump` + SHA-256 `manifest.json`) |

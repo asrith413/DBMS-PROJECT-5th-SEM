@@ -31,6 +31,7 @@ from app.database.provision import provision_logins
 from app.database.seed import DEMO_PASSWORD, seed_relational_data
 from app.main import app
 from app.models import Incident, IncidentAssignment, IncidentStatus, User
+from app.services.isolation_demo import DEMO_LOCK_KEY
 from app.services.rate_limiter import reset_rate_limiter
 
 
@@ -276,6 +277,48 @@ def test_admin_lab_works_through_the_restricted_login(client):
             "/db-lab/simulate/integrity", headers=admin, json={"scenario": scenario}
         )
         assert response.json()["rejected"] is True, response.text
+
+
+def test_isolation_demo_shows_write_skew_only_below_serializable(client, pg):
+    admin = login(client, "admin@cims.edu")
+    tables = ("incidents", "incident_assignment", "audit_logs")
+
+    def operational_counts():
+        with pg["owner"]() as db:
+            return [db.scalar(text(f"SELECT count(*) FROM {table}")) for table in tables]
+
+    before = operational_counts()
+    for _ in range(3):  # the outcome must not depend on timing or earlier runs
+        response = client.post("/db-lab/simulate/isolation", headers=admin)
+        assert response.status_code == 200, response.text
+        levels = {entry["level"]: entry for entry in response.json()["levels"]}
+        for level in ("READ COMMITTED", "REPEATABLE READ"):
+            assert levels[level]["on_call_after"] == 0
+            assert levels[level]["rule_broken"] is True
+            assert levels[level]["serialization_failure"] is False
+        assert levels["SERIALIZABLE"]["on_call_after"] == 1
+        assert levels["SERIALIZABLE"]["rule_broken"] is False
+        assert levels["SERIALIZABLE"]["serialization_failure"] is True
+        for level, entry in levels.items():
+            # Reported by PostgreSQL itself, so the levels are really in force.
+            assert entry["steps"][0]["detail"].endswith(level.lower())
+    assert operational_counts() == before
+    with pg["owner"]() as db:
+        assert db.scalar(text("SELECT count(*) FROM lab.on_call")) == 0
+
+    # Pooled connections go back to the default level.
+    for _ in range(5):
+        with pg["api"]() as db:
+            assert db.scalar(text("SHOW transaction_isolation")) == "read committed"
+
+
+def test_isolation_demo_refuses_a_second_run_at_the_same_time(client, pg):
+    admin = login(client, "admin@cims.edu")
+    with pg["owner"]() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": DEMO_LOCK_KEY})
+        busy = client.post("/db-lab/simulate/isolation", headers=admin)
+        assert busy.status_code == 409, busy.text
+    assert client.post("/db-lab/simulate/isolation", headers=admin).status_code == 200
 
 
 def test_sql_console_reads_operational_data(client, pg):

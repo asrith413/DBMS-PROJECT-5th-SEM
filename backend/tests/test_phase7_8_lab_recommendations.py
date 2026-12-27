@@ -41,6 +41,13 @@ def test_db_lab_endpoints_require_admin_and_execute_safely(
     assert tx_sim.status_code == 200
     assert tx_sim.json()["persisted_change"] is False
 
+    isolation = client.post("/db-lab/simulate/isolation", headers=admin_headers)
+    assert isolation.status_code == 200
+    assert isolation.json()["levels"] == []
+    assert (
+        client.post("/db-lab/simulate/isolation", headers=analyst_headers).status_code == 403
+    )
+
     integrity_sim = client.post(
         "/db-lab/simulate/integrity",
         headers=admin_headers,

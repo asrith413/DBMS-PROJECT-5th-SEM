@@ -11,7 +11,7 @@ Architecture: Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0) + FastAPI +
 STATUS UPDATE (2026-12-27)
 --------------------------------------------------------------------------------
 Sections 1-5 describe the project as it was on 2026-12-05, before CIMS 2.0 (12
-tables and 3 migrations then, 22 tables and 10 migrations now). See README.md
+tables and 3 migrations then, 22 tables and 11 migrations now). See README.md
 for the current state. Recommendations in Section 6 now stand as follows:
 
   1. Rate limiting on auth endpoints ...... DONE (in memory; lost on restart)

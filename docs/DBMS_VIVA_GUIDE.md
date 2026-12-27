@@ -1,4 +1,4 @@
-# CIMS 2.0 — Normalization Viva & Evaluation Guide (50 Q&A)
+# CIMS 2.0 — Normalization Viva & Evaluation Guide (56 Q&A)
 
 1. **Q: Why was normalization needed when CIMS already had primary keys?**
    **A:** Having a surrogate PK only avoids duplicate rows; it does not prevent transitive dependencies (e.g., `users.department_id -> users.department`) or repeating groups (`analysts.expertise`, `assets.ip_address`).
@@ -75,3 +75,14 @@
 48. **Q: What happens if `incidents.sla_policy_id` doesn't match `incidents.severity_id`?** — Rejected by `trg_validate_incident_sla_policy`.
 49. **Q: How were existing populated rows migrated without downtime/loss?** — Scenario B tested a full `pg_dump` clone upgraded from `20261206_0008` to `20261206_0009` with 100% row preservation.
 50. **Q: What is the single most important takeaway of CIMS 2.0 normalization?** — Eliminating all 9 redundant columns across 22 tables while preserving 100% of historical audit, SLA, and API compatibility.
+
+## Isolation Levels
+
+The Concurrency Lab (`/db-lab`, tab H) runs these cases live.
+
+51. **Q: What is write skew?** — Two transactions read the same data, then update *different* rows, and together break a rule that each one checked. In the Lab, two sessions both see two analysts on call, so each signs one off, and nobody is left.
+52. **Q: Why doesn't row locking on the updated rows prevent it?** — Each session updates a different row, so neither waits for the other. You would have to lock the rows you *read*, for example with `SELECT ... FOR UPDATE` on every on-call row.
+53. **Q: Does `REPEATABLE READ` prevent write skew in PostgreSQL?** — No. It is snapshot isolation: it prevents dirty, non-repeatable and phantom reads, but not write skew. Only `SERIALIZABLE` does.
+54. **Q: How does `SERIALIZABLE` stop it?** — PostgreSQL uses Serializable Snapshot Isolation. It tracks read/write dependencies between transactions and aborts one with SQLSTATE `40001` when they could form a cycle. It does this without blocking, so the application must retry.
+55. **Q: Which level does CIMS use, and why?** — `READ COMMITTED`, the PostgreSQL default, with `SELECT ... FOR UPDATE` on the incident being changed and an advisory lock for the audit chain. The conflicts are on a known row, so explicit locks are enough and no retry logic is needed.
+56. **Q: Why does the demonstration use its own table?** — The anomaly only appears when transactions commit, so it cannot be rolled back. `lab.on_call` keeps it away from operational data.
