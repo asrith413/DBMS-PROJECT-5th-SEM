@@ -82,7 +82,7 @@ Functional dependencies (FDs) in CIMS 2.0 are derived from the following domain 
 - **Primary Key / Candidate Keys:** `{incident_id}`
 - **Foreign Keys:** `type_id → incident_types`, `severity_id → severity`, `reported_by → users`, `archived_by → users`, `sla_policy_id → sla_policies`.
 - **FDs:** `incident_id → title, description, type_id, severity_id, reported_by, status, reported_date, first_response_at, resolved_date, archived_at, archived_by, sla_policy_id`. Note: `sla_policy_id → severity_id` holds when policy matches current severity; retained together with explicit semantics (`severity_id` = current severity, `sla_policy_id` = historical SLA version locked at creation/escalation, enforced by trigger).
-- **Current NF:** **3NF** (with `sla_policy_id → severity_id` consistency constraint) → **Target NF:** **3NF** (justified historical policy reference).
+- **Current NF:** **3NF** (with `sla_policy_id → severity_id` consistency constraint) → **Target NF:** **3NF** (justified historical policy reference). **Correction (2026-12-27):** this is **2NF**, not 3NF, because `incident_id → sla_policy_id → severity_id` is transitive. The design is unchanged.
 
 ### 7. `incident_types`
 - **Attributes & Types:** `type_id` (INT), `name` (VARCHAR(100)), `description` (TEXT).
@@ -178,7 +178,7 @@ Functional dependencies (FDs) in CIMS 2.0 are derived from the following domain 
 - **Attributes & Types:** `checkpoint_id` (INT), `last_log_id` (INT), `records_count` (INT), `chain_head_hash` (VARCHAR(64)), `checkpoint_signature` (VARCHAR(64)), `created_by` (INT), `created_at` (TIMESTAMPTZ).
 - **Candidate Keys:** `{checkpoint_id}`.
 - **Classification:** Cryptographic verification snapshot (`records_count` and `chain_head_hash` are point-in-time HMAC-signed values).
-- **Current / Target NF:** **3NF / Justified Cryptographic Snapshot Exception**.
+- **Current / Target NF:** **3NF / Justified Cryptographic Snapshot Exception**. **Correction (2026-12-27):** this is **2NF**, not 3NF, because `last_log_id → records_count, chain_head_hash` holds and `last_log_id` is not a key. The design is unchanged.
 
 ### 22. `event_outbox`
 - **Attributes & Types:** `event_id` (INT), `aggregate_type` (VARCHAR(80)), `aggregate_id` (INT), `event_type` (VARCHAR(100)), `payload` (JSON), `idempotency_key` (VARCHAR(128)), `status` (VARCHAR(24)), `retry_count` (INT), `next_retry_at` (TIMESTAMPTZ), `created_at` (TIMESTAMPTZ), `processed_at` (TIMESTAMPTZ), `last_error` (TEXT).

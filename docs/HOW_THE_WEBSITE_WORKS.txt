@@ -48,8 +48,8 @@ lazy-loaded route chunks) and connects via Vite's `/api` reverse proxy to a
 FastAPI backend that orchestrates two complementary databases:
 
 1. PostgreSQL 16 (Port 5432, database: cims):
-   The authoritative relational database storing 22 normalized (3NF/BCNF)
-   tables (managed via Alembic migrations 20261122_0001 through 20261206_0009):
+   The authoritative relational database storing 22 normalized (mostly BCNF)
+   tables (managed via Alembic migrations 20261122_0001 through 20261227_0010):
    - Core & Lookup Entities: users, departments, analysts, expertise,
      analyst_expertise, incident_types, severity, sla_policies, assets,
      asset_types, asset_network_addresses, assignment_roles, threat_actors.
@@ -58,7 +58,7 @@ FastAPI backend that orchestrates two complementary databases:
    - Audit & Hybrid Sync: audit_logs, audit_checkpoints, event_outbox.
    - Plus 11 SQL views (including v_analyst_workload, v_sla_breach_report,
      v_incident_overview, v_asset_risk_profile), 5 database triggers, and
-     10 sp_*/fn_* PL/pgSQL functions.
+     12 sp_*/fn_* PL/pgSQL functions.
 
 2. MongoDB 8.0 (Port 27017, database: cims_logs):
    The document database storing high-velocity, polymorphic security event
@@ -254,6 +254,9 @@ and High-Contrast Light Mode:
     a statement_timeout, blocks DML/DDL (INSERT, UPDATE, DELETE, DROP, ALTER),
     blocks stacked queries and FOR UPDATE locking, and blocks sensitive columns
     such as password_hash.
+  - Runs as the cims_readonly_login database login, so PostgreSQL itself refuses
+    writes and password hashes. SELECT * FROM users is refused for that reason;
+    name the columns instead (user_id, name, email, role, department_id).
 
 4.11. DATABASE INTELLIGENCE LAB (/db-lab) - ADMIN ONLY
 ------------------------------------------------------
@@ -300,7 +303,7 @@ attackers cannot enumerate valid IDs.
 ================================================================================
 
 6.1. Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0 + Event Outbox)
-- PostgreSQL handles transactional ACID workflows, 3NF/BCNF relationships, and
+- PostgreSQL handles transactional ACID workflows, normalized relationships, and
   the SHA-256 audit ledger.
 - MongoDB handles flexible JSON telemetry documents linked by incident_id with
   $jsonSchema validation and $text indexing.
@@ -342,8 +345,9 @@ attackers cannot enumerate valid IDs.
   HMAC-signed audit_checkpoints.
 
 6.6. API & Database Security Controls
-- PostgreSQL RBAC roles (cims_app, cims_admin, cims_analyst, cims_reporter) and
-  Row-Level Security policy p_incidents_rbac on incidents.
+- PostgreSQL RBAC roles (cims_app, cims_readonly, cims_auditor, cims_reporting)
+  and Row-Level Security policy p_incidents_rbac on incidents. The API connects
+  as cims_app_login, which cannot bypass the policy.
 - HTTP Security Headers middleware on all FastAPI responses:
   X-Content-Type-Options: nosniff, X-Frame-Options: DENY,
   Referrer-Policy: strict-origin-when-cross-origin, Cache-Control: no-store.

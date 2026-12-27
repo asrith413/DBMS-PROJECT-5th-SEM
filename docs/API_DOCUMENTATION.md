@@ -6,10 +6,12 @@ The application exposes a FastAPI API with no global URL prefix. FastAPI also se
 
 - `POST /auth/register` accepts JSON and always creates a `REPORTER`; public registration cannot choose a role.
 - `POST /auth/login` accepts `application/x-www-form-urlencoded`, using the email address in the OAuth2 `username` field and the password in `password`.
-- A successful login returns `access_token`, `token_type: "bearer"`, and the current user.
+- A successful login returns `access_token`, `refresh_token`, `token_type: "bearer"`, and the current user.
 - JWTs contain required `sub`, `role`, `iat`, and `exp` claims. HS256 and a 60-minute lifetime are the defaults, but `JWT_SECRET_KEY` has no default and must be a strong environment value. Authorization uses the user and current role reloaded from PostgreSQL, not the role claim alone.
 - Passwords are processed by `pwdlib`'s recommended password hasher and are stored only as `password_hash` values.
-- There are no refresh-token, logout/revocation, password-reset, MFA, or SSO endpoints.
+- Refresh tokens are rotated: each one works once. Logout revokes the current access token, and the refresh token if supplied. Revocations are kept in memory, so a restart clears them.
+- Login, registration and refresh are rate limited per client IP and return `429` with `Retry-After`.
+- There are no password-reset, MFA, or SSO endpoints.
 
 ## Permission Model
 
@@ -24,7 +26,7 @@ Roles are `ADMIN`, `ANALYST`, and `REPORTER`.
 | Incident modification by analyst | The analyst must be assigned. Analysts can change only incident `status`; they can also add actions and manage asset/threat-actor links for assigned incidents. |
 | Hidden incident rule | General incident-access checks return `404 Incident not found` rather than revealing that an inaccessible incident exists. |
 
-The only valid manual status sequence is `Open -> Assigned -> Under Investigation -> In Progress -> Resolved -> Closed`. Creating the first assignment changes `Open` to `Assigned`. Entering `Resolved` sets `resolved_date` and decrements the workload of every assigned analyst. A resolved incident may only transition to closed; other terminal writes return `409`.
+The only valid manual status sequence is `Open -> Assigned -> Under Investigation -> In Progress -> Resolved -> Closed`. Creating the first assignment changes `Open` to `Assigned`. Entering `Resolved` sets `resolved_date` and ends every active assignment. Analyst workload is derived from active assignments rather than stored. A resolved incident may only transition to closed; other terminal writes return `409`.
 
 ## System
 
@@ -40,6 +42,8 @@ The only valid manual status sequence is `Open -> Assigned -> Under Investigatio
 |---|---|---|---|
 | `POST /auth/register` | Public | JSON: `name`, `email`, `password`, optional `department` | `201` user; `409` duplicate email; `422` validation error. |
 | `POST /auth/login` | Public | Form: `username` (email), `password` | `200` token and user; `401` incorrect credentials. |
+| `POST /auth/refresh` | Valid refresh token | JSON: `refresh_token` | `200` new token pair and user; `401` invalid, expired, or already used token. |
+| `POST /auth/logout` | Authenticated | Optional JSON: `refresh_token` | `200` message; the supplied tokens stop working. |
 | `GET /auth/me` | Authenticated | None | `200` current user; `401` invalid, expired, missing, or deleted-user token. |
 
 ## User Routes
@@ -59,9 +63,11 @@ All `/users` routes require `ADMIN`.
 | Method and path | Access | Input | Key results |
 |---|---|---|---|
 | `GET /analysts` | `ADMIN` | None | `200`; analysts ordered by workload then user ID. |
-| `POST /analysts` | `ADMIN` | `user_id`, `expertise` | `201`; `404` user; `409` user is not `ANALYST` or profile exists. Workload starts at zero. |
+| `POST /analysts` | `ADMIN` | `user_id`, `expertise` | `201`; `404` user; `409` user is not `ANALYST` or profile exists. Workload is derived, so it starts at zero. |
 | `GET /analysts/{analyst_id}` | `ADMIN` or that analyst | Path ID | `200`; `403` another user's profile; `404` profile not found. |
 | `PATCH /analysts/{analyst_id}` | `ADMIN` | `expertise` | `200`; `404` profile not found. |
+| `GET /analysts/{analyst_id}/expertise` | Authenticated | Path ID | `200` skills with proficiency and experience; `404` analyst not found. |
+| `PUT /analysts/{analyst_id}/expertise` | `ADMIN` | `skills`: list of `expertise_id`, `proficiency_level`, `years_of_experience` | `200` replaces the whole skill list; `404` analyst or expertise; `409` duplicate skill. |
 | `DELETE /analysts/{analyst_id}` | `ADMIN` | Path ID | `200` message; `404`; `409` assignment history or relational conflict. |
 
 ## Incident Routes
@@ -110,6 +116,9 @@ There is no single-item `GET` route for severity. SLA hours must be positive and
 | `PATCH /assets/{asset_id}` | `ADMIN` or relevant `ANALYST` | Optional asset fields | `200`; `404`; `409` duplicate IP. |
 | `POST /assets/{asset_id}/incidents/{incident_id}` | `ADMIN` or assigned `ANALYST` | `impact_type` | `201` association; `404` incident/asset; `409` duplicate link. |
 | `DELETE /assets/{asset_id}/incidents/{incident_id}` | `ADMIN` or assigned `ANALYST` | Path IDs | `200` message; `404` incident/link. |
+| `GET /assets/{asset_id}/network-addresses` | `ADMIN` or any profiled `ANALYST` | Path ID | `200` current and retired addresses; `404` asset. |
+| `POST /assets/{asset_id}/network-addresses` | `ADMIN` or any profiled `ANALYST` | `ip_address`, `interface_name`, `is_primary` | `201`; a new primary address retires the previous one; `404`; `409` address already active. |
+| `PATCH /assets/{asset_id}/network-addresses/{address_id}/retire` | `ADMIN` or any profiled `ANALYST` | Path IDs | `200`; the address is kept as history; `404`. |
 | `DELETE /assets/{asset_id}` | `ADMIN` | Path ID | `200` message; `404`; `409` linked history. |
 
 ## Assignment Routes
@@ -118,10 +127,11 @@ Assignment responses include `ended_at` and `ended_by`. Both are null for a curr
 
 | Method and path | Access | Input | Key results |
 |---|---|---|---|
-| `POST /assignments` | `ADMIN` | `incident_id`, `analyst_id`, optional `role` | `201`; increments workload and may set status to `Assigned`; `404`; `409` terminal incident, duplicate assignment, or write conflict. |
-| `POST /assignments/{assignment_id}/reassign` | `ADMIN` | Replacement `analyst_id`, optional `role` | `201`; ends the current assignment, transfers workload, and audits the handoff in one commit. The replacement inherits the previous role when omitted. `404` missing assignment or analyst. `409` ended assignment, terminal incident, or replacement already assigned. |
-| `DELETE /assignments/{assignment_id}` | `ADMIN` | Path ID | `200`; returns the ended assignment, updates workload, and records an audit event. `404` missing assignment. `409` ended assignment or terminal incident. |
+| `POST /assignments` | `ADMIN` | `incident_id`, `analyst_id`, optional `role` | `201`; may set status to `Assigned`; `404`; `409` terminal incident, duplicate assignment, or write conflict. |
+| `POST /assignments/{assignment_id}/reassign` | `ADMIN` | Replacement `analyst_id`, optional `role` | `201`; ends the current assignment, starts the replacement, and audits the handoff in one commit. The replacement inherits the previous role when omitted. `404` missing assignment or analyst. `409` ended assignment, terminal incident, or replacement already assigned. |
+| `DELETE /assignments/{assignment_id}` | `ADMIN` | Path ID | `200`; returns the ended assignment and records an audit event. `404` missing assignment. `409` ended assignment or terminal incident. |
 | `GET /assignments` | `ADMIN` or profiled `ANALYST` | None | `200`; ADMIN sees full history and ANALYST sees their own current assignments, newest first. |
+| `GET /assignments/recommend/{incident_id}` | `ADMIN` | Path ID | `200` ranked analyst suggestions; nothing is assigned; `404` incident. |
 | `GET /assignments/incident/{incident_id}` | `ADMIN` or currently assigned `ANALYST` | Path ID | `200`; chronological history including ended assignments. `404` missing or inaccessible incident. |
 
 ## Action Routes
@@ -154,7 +164,12 @@ Security-log documents live in MongoDB, but incident existence and access are ch
 | `GET /security-logs` | `ADMIN`, or assigned `ANALYST` with `incident_id` | Optional `incident_id`, `source`, `severity`, `event_type`, `search`, `limit` (default 200, max 1000) | `200`; newest first. Reporter gets `403`; analyst without `incident_id` gets `422`; missing/inaccessible incident gets `404`. |
 | `GET /security-logs/incident/{incident_id}` | `ADMIN` or assigned `ANALYST` | Path ID | `200`; newest first; reporter gets `403`; missing/inaccessible incident gets `404`. |
 
-`search` performs a case-insensitive literal substring match across description, source, event type, source IP, and destination IP. The other string filters are case-insensitive exact matches.
+| `GET /security-logs/outbox` | `ADMIN` | Optional `limit` (default 50, max 200) | `200` recent `event_outbox` rows, newest first. |
+| `POST /security-logs/outbox/process` | `ADMIN` | None | `200` counts; retries events that are waiting for MongoDB. |
+
+If MongoDB is unavailable, `POST /security-logs` returns `503` but keeps the log in the outbox. Sending the same log again would create a duplicate.
+
+`search` uses MongoDB's `$text` index, so it matches whole words rather than parts of words. The other string filters are case-insensitive exact matches.
 
 ## Audit Routes
 
@@ -162,6 +177,8 @@ Security-log documents live in MongoDB, but incident existence and access are ch
 |---|---|---|---|
 | `GET /audit` | `ADMIN`, or assigned `ANALYST` when filtering by incident | Optional `incident_id`, `limit` (default 200, max 1000) | `200`; newest log IDs first. Only admin may omit `incident_id`; a reporter gets `403` for no filter or an owned incident, while an inaccessible incident is concealed with `404`. |
 | `GET /audit/verify` | `ADMIN` | None | `200`; returns `integrity_valid`, `records_checked`, and `first_invalid_log_id`. |
+| `POST /audit/checkpoint` | `ADMIN` | None | `200` HMAC-signed record of the current chain head; `404` when there are no audit records. |
+| `GET /audit/checkpoints` | `ADMIN` | None | `200`; the 25 most recent checkpoints. |
 
 ## Report Routes
 
@@ -169,8 +186,46 @@ Both routes require `ADMIN`.
 
 | Method and path | Input | Key results |
 |---|---|---|
-| `GET /reports/dashboard` | None | `200`; totals, open/resolved/critical/SLA-breach counts, analyst count, grouped counts, monthly trends, and stored analyst workloads. |
+| `GET /reports/dashboard` | None | `200`; totals, open/resolved/critical/SLA-breach counts, analyst count, grouped counts, monthly trends, and derived analyst workloads. |
 | `GET /reports/incidents.csv` | None | `200 text/csv`; attachment `cims_incidents.csv` with incident ID, title, status, severity, type, reporter, reported date, and resolved date. |
+
+## Lookup Routes
+
+| Method and path | Access | Input | Key results |
+|---|---|---|---|
+| `GET /departments` | Authenticated | None | `200`; ordered by name. |
+| `POST /departments` | `ADMIN` | `name`, `description` | `201`; `409` duplicate. |
+| `GET /asset-types` | Authenticated | None | `200`; ordered by name. |
+| `POST /asset-types` | `ADMIN` or profiled `ANALYST` | `name`, `description` | `201`; `409` duplicate. |
+| `GET /expertise` | Authenticated | None | `200`; ordered by name. |
+| `POST /expertise` | `ADMIN` | `name`, `description` | `201`; `409` duplicate. |
+| `GET /assignment-roles` | Authenticated | None | `200`. |
+| `GET /sla-policies` | Authenticated | None | `200`; every policy version, marking the active ones. |
+
+## SQL Console Route
+
+| Method and path | Access | Input | Key results |
+|---|---|---|---|
+| `POST /sql-console/query` | `ADMIN` | `query` (one `SELECT` or `WITH`), optional `max_rows` (default 100, max 200) | `200` columns, rows and timing; `400` blocked keyword, permission denied by PostgreSQL, or SQL error. |
+
+Queries run under a read-only database login with a 3-second timeout. That login cannot read `users.password_hash`, so `SELECT * FROM users` is refused; name the columns instead.
+
+## Database Intelligence Lab Routes
+
+All `/db-lab` routes require `ADMIN`. The simulations roll back their changes.
+
+| Method and path | Input | Key results |
+|---|---|---|
+| `GET /db-lab/overview` | None | Counts of tables, views, triggers, functions, indexes and rows. |
+| `GET /db-lab/schema` | None | Tables, columns, keys and relationships for the ER diagram. |
+| `GET /db-lab/normalization` | None | Dependencies, keys and normal forms, with live lossless-join checks. |
+| `GET /db-lab/playground/presets` | None | Preset queries. |
+| `POST /db-lab/playground` | `preset_id`, optional `include_explain` | Rows and the `EXPLAIN ANALYZE` plan; `404` unknown preset. |
+| `POST /db-lab/simulate/transaction` | None | Savepoint and rollback steps. |
+| `POST /db-lab/simulate/concurrency` | None | Two sessions competing for one row lock. |
+| `POST /db-lab/simulate/integrity` | `scenario` | The rule PostgreSQL applied and its error; `404` unknown scenario. |
+| `GET /db-lab/hybrid` | None | PostgreSQL and MongoDB counts, with recent outbox events. |
+| `GET /db-lab/backups` | None | Manifests of recent backups. |
 
 ## Status And Error Conventions
 
@@ -181,4 +236,5 @@ Both routes require `ADMIN`.
 - `404 Not Found` covers missing resources and deliberately concealed inaccessible incidents.
 - `409 Conflict` covers uniqueness/foreign-key conflicts, protected history, duplicate links/assignments, terminal assignment attempts, and invalid status transitions.
 - `422 Unprocessable Entity` covers Pydantic/path/query validation, invalid referenced incident type or severity, invalid SLA relationships, and the analyst security-log query requirement.
+- `429 Too Many Requests` indicates that an authentication rate limit was reached.
 - FastAPI errors use `{"detail": ...}`. Validation errors use FastAPI's structured detail list.

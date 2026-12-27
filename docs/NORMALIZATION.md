@@ -11,9 +11,9 @@
 |---|---|---|
 | Application Tables | 22 | 22 (zero unnecessary table bloat) |
 | Redundant Legacy Columns Removed | 0 | **9** (`users.department`, `assets.type`, `assets.department`, `assets.ip_address`, `analysts.expertise`, `analysts.workload`, `incident_assignment.role`, `severity.response_sla_hours`, `severity.resolution_sla_hours`) |
-| Tables Satisfying 3NF or Higher | 18 | **22 / 22** (including 3 justified historical/event exceptions) |
-| Tables Satisfying BCNF | 16 | **19 / 22** |
-| Documented Historical / Operational Exceptions | 3 | **3** (`audit_logs`, `audit_checkpoints`, `event_outbox`) + 1 justified 3NF temporal policy reference (`incidents`) |
+| Tables Satisfying 3NF or Higher | 16 | **20 / 22** (`incidents` and `audit_checkpoints` are deliberately kept in 2NF) |
+| Tables Satisfying BCNF | 16 | **20 / 22** |
+| Documented Historical / Operational Exceptions | 3 | **3** (`audit_logs`, `audit_checkpoints`, `event_outbox`) + 1 deliberate denormalization (`incidents`) |
 | Authoritative Views Updated | 11 (8 used legacy columns) | **11 / 11** (100% normalized joins & derived workload) |
 
 ---
@@ -29,8 +29,9 @@
 
 ### Third Normal Form (3NF) & Boyce-Codd Normal Form (BCNF)
 - Removed transitive dependencies `user_id -> department_id -> department`, `asset_id -> asset_type_id -> type`, `asset_id -> department_id -> department`, `assignment_id -> role_id -> role`, and cross-table SLA duplication between `severity` and `sla_policies`.
-- `19` tables satisfy **BCNF** (every nontrivial FD determinant is a superkey).
-- `incidents` is maintained in **3NF** with `trg_validate_incident_sla_policy` enforcing `sla_policy_id -> severity_id` so both current severity and historical SLA policy version are preserved.
+- `20` tables satisfy **BCNF** (every nontrivial FD determinant is a superkey).
+- `incidents` is deliberately kept in **2NF**. `incident_id -> sla_policy_id -> severity_id` is transitive: `sla_policy_id` is not a superkey and `severity_id` is not prime, so it breaks 3NF. Dropping `severity_id` would reach BCNF without losing data, but every severity filter would then need a join to `sla_policies`. `trg_validate_incident_sla_policy` stops the two columns from disagreeing.
+- `audit_checkpoints` is deliberately kept in **2NF**. `last_log_id -> records_count, chain_head_hash` holds because `audit_logs` is append-only, and `last_log_id` is not a key because the same log entry can be checkpointed more than once. The copied values are the signed evidence, so they must not be recomputed from the table they protect.
 
 ### Fourth Normal Form (4NF)
 - Independent multivalued facts on an incident (`assets`, `threat_actors`, `assignments`) and on an analyst (`expertise`) are isolated into separate relations, eliminating multivalued dependencies.
@@ -46,7 +47,7 @@
 | `analysts` | `{user_id}` | `user_id -> user_id` (all-key subtype) | 1NF/2NF | **BCNF** | Dropped `expertise`, `workload` | Skills normalized; workload derived |
 | `expertise` | `{expertise_id}`, `{expertise_name}` | `expertise_id <-> expertise_name -> desc` | BCNF | **BCNF** | Authoritative master | All determinants are CKs |
 | `analyst_expertise` | `{analyst_id, expertise_id}` | `(analyst_id, expertise_id) -> proficiency, experience` | BCNF | **BCNF** | Nullable unverified fields | Composite CK determines all attrs |
-| `incidents` | `{incident_id}` | `incident_id -> all`; `sla_policy_id -> severity_id` | 3NF | **3NF** | `sla_policy_id NOT NULL` + trigger | Preserves historical SLA version |
+| `incidents` | `{incident_id}` | `incident_id -> all`; `sla_policy_id -> severity_id` | 2NF | **2NF (Deliberate)** | `sla_policy_id NOT NULL` + trigger | Avoids a join for every severity query |
 | `incident_types` | `{type_id}`, `{name}` | `type_id <-> name -> description` | BCNF | **BCNF** | Unchanged | All determinants are CKs |
 | `severity` | `{severity_id}`, `{level}` | `severity_id <-> level` | 3NF (dup) | **BCNF** | Dropped SLA hour cols | `sla_policies` is sole SLA authority |
 | `sla_policies` | `{policy_id}`, `{severity_id, version}` | `policy_id <-> (severity_id, version) -> hours, window` | BCNF | **BCNF** | 1 active policy partial index | Both CKs are superkeys |
@@ -61,5 +62,5 @@
 | `threat_actors` | `{actor_id}`, `{alias}` | `actor_id <-> alias -> description` | BCNF | **BCNF** | Unchanged | All determinants are CKs |
 | `incident_threat_actors` | `{incident_id, actor_id}` | All-key relation | BCNF/4NF | **BCNF/4NF** | Unchanged | Isolates M:N threat attribution |
 | `audit_logs` | `{log_id}`, `{hash}`, `{prev_hash}` | `log_id <-> hash <-> prev_hash -> payload, ...` | BCNF* | **BCNF (Snapshot)** | Preserved | Immutable SHA-256 hash chain |
-| `audit_checkpoints` | `{checkpoint_id}` | `checkpoint_id -> last_log_id, count, head_hash, sig` | 3NF* | **3NF (Snapshot)** | Preserved | Point-in-time HMAC anchor |
+| `audit_checkpoints` | `{checkpoint_id}` | `checkpoint_id -> last_log_id, sig, ...`; `last_log_id -> count, head_hash` | 2NF* | **2NF (Snapshot)** | Preserved | Point-in-time HMAC anchor |
 | `event_outbox` | `{event_id}`, `{idempotency_key}` | `event_id <-> idempotency_key -> payload, status` | BCNF* | **BCNF (Outbox)** | Preserved | Transactional PG->Mongo envelope |

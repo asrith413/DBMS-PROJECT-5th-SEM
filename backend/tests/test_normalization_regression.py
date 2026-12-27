@@ -81,6 +81,9 @@ def test_normalized_lookup_and_multi_skill_endpoints(context, admin_headers):
     assert lab.status_code == 200, lab.text
     body = lab.json()
     assert body["overview"]["total_tables"] == 22
+    assert body["overview"]["bcnf_tables"] == 20
+    assert body["overview"]["three_nf_or_higher_tables"] == 20
+    assert body["overview"]["below_three_nf_tables"] == ["incidents", "audit_checkpoints"]
     assert len(body["tables"]) == 22
     assert body["live_lossless_check"]["incidents_lossless"] is True
     assert body["live_lossless_check"]["assets_lossless"] is True

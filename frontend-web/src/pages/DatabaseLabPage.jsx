@@ -320,7 +320,7 @@ export default function DatabaseLabPage() {
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Application Tables" value={normalization.overview.total_tables} icon={Table2} tone="cyan" detail={normalization.overview.analysis_status} />
-            <StatCard label="3NF or Higher" value={normalization.overview.three_nf_or_higher_tables} icon={Layers} tone="green" detail="All core operational tables" />
+            <StatCard label="3NF or Higher" value={normalization.overview.three_nf_or_higher_tables} icon={Layers} tone="green" detail={`Kept in 2NF on purpose: ${normalization.overview.below_three_nf_tables.join(', ')}`} />
             <StatCard label="BCNF Verified" value={normalization.overview.bcnf_tables} icon={ShieldCheck} tone="green" detail={`${normalization.overview.documented_exceptions} justified exceptions`} />
             <StatCard label="Legacy Columns Removed" value={normalization.overview.removed_legacy_columns.length} icon={Database} tone="amber" detail="Zero redundant text/IP/SLA cols" />
           </div>
@@ -339,7 +339,7 @@ export default function DatabaseLabPage() {
                     className={`flex w-full items-center justify-between rounded px-3 py-2 font-mono text-xs ${selectedNormTable === t.table ? 'bg-cyan-400/15 text-cyan-300' : 'text-slate-300 hover:bg-white/5'}`}
                   >
                     <span>{t.table}</span>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-emerald-300">{t.normal_form.split(' ')[0]}</span>
+                    <span className={`rounded bg-slate-800 px-1.5 py-0.5 text-[10px] ${t.normal_form.startsWith('2NF') ? 'text-amber-300' : 'text-emerald-300'}`}>{t.normal_form.split(' ')[0]}</span>
                   </button>
                 ))}
               </div>
@@ -355,7 +355,7 @@ export default function DatabaseLabPage() {
                       <h2 className="font-mono text-base font-bold text-white">{info.table}</h2>
                       <p className="text-xs text-slate-400">{info.classification} · Previous: {info.previous_nf}</p>
                     </div>
-                    <span className="rounded border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-1 font-mono text-xs font-bold text-emerald-300">
+                    <span className={`rounded border px-2.5 py-1 font-mono text-xs font-bold ${info.normal_form.startsWith('2NF') ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' : 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300'}`}>
                       {info.normal_form}
                     </span>
                   </div>

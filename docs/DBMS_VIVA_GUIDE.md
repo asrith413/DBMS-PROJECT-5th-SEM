@@ -28,10 +28,10 @@
     **A:** Dropping `assets.type` and `assets.department` eliminated `asset_id -> asset_type_id -> type` and `asset_id -> department_id -> department`.
 14. **Q: What is the difference between 3NF and BCNF?**
     **A:** 3NF allows `X -> A` if `A` is prime; BCNF requires `X` to be a superkey for every nontrivial `X -> Y`.
-15. **Q: Which tables in CIMS 2.0 are in BCNF vs 3NF?**
-    **A:** 19 tables are in BCNF; `incidents` (temporal SLA policy reference) and `audit_checkpoints` (cryptographic anchor) are in 3NF.
+15. **Q: Which tables in CIMS 2.0 are not in BCNF, and why?**
+    **A:** 20 tables are in BCNF; `incidents` and `audit_checkpoints` are deliberately kept in 2NF. In `incidents`, `incident_id -> sla_policy_id -> severity_id` is transitive. In `audit_checkpoints`, `last_log_id -> records_count, chain_head_hash` holds, but `last_log_id` is not a key.
 16. **Q: Why not force `incidents` into BCNF by dropping `severity_id`?**
-    **A:** Dropping `severity_id` would force every severity filter/index/RLS/report query to join `sla_policies` just to read current severity; keeping both with trigger enforcement preserves 3NF and query ergonomics.
+    **A:** Dropping `severity_id` would force every severity filter/index/RLS/report query to join `sla_policies` just to read current severity; we accept the redundancy, and `trg_validate_incident_sla_policy` prevents the update anomaly it would normally cause.
 17. **Q: What is 4NF and where does it apply in CIMS 2.0?**
     **A:** 4NF eliminates nontrivial multivalued dependencies (`X ->-> Y`). Independent M:N sets (`incident_assets`, `incident_threat_actors`, `incident_assignment`) live in separate relations.
 18. **Q: What is a minimal cover and why compute it?**

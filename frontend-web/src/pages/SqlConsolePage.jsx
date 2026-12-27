@@ -93,7 +93,7 @@ export default function SqlConsolePage() {
       <PageHeader
         eyebrow="ADMIN / DBMS Query Console"
         title="SQL Console"
-        description="Execute read-only PostgreSQL SELECT queries and inspect live 3NF joins, SQL views, and PL/pgSQL functions."
+        description="Execute read-only PostgreSQL SELECT queries and inspect live joins, SQL views, and PL/pgSQL functions."
       />
 
       <section className="panel mb-5 p-4" aria-label="Read-only SQL guardrails">

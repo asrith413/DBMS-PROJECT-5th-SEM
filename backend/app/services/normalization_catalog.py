@@ -110,13 +110,13 @@ TABLE_CATALOG: list[dict[str, Any]] = [
             "sla_policy_id -> severity_id (enforced via trg_validate_incident_sla_policy)",
         ],
         "attribute_closure_example": "{incident_id}+ = all 13 attributes",
-        "minimal_cover": ["incident_id -> all non-prime attributes"],
-        "previous_nf": "3NF (nullable sla_policy_id)",
-        "normal_form": "3NF",
+        "minimal_cover": ["incident_id -> all non-prime attributes except severity_id", "sla_policy_id -> severity_id"],
+        "previous_nf": "2NF (nullable sla_policy_id)",
+        "normal_form": "2NF (Deliberate Denormalization)",
         "classification": "Justified Temporal Policy Reference",
         "changes_made": "Made sla_policy_id NOT NULL and added trg_validate_incident_sla_policy to keep severity_id and sla_policy_id consistent.",
-        "justification": "Retains both current severity_id and pinned historical sla_policy_id version; 3NF preserved without losing SLA version history.",
-        "exceptions": "sla_policy_id -> severity_id is intentionally retained with trigger enforcement to support historical SLA versioning and escalation.",
+        "justification": "Keeping severity_id avoids joining sla_policies every time incidents are filtered or grouped by severity, while sla_policy_id pins the SLA version in force.",
+        "exceptions": "Not in 3NF: incident_id -> sla_policy_id -> severity_id is transitive, because sla_policy_id is not a superkey and severity_id is not prime. The redundancy is deliberate, and trg_validate_incident_sla_policy prevents the two columns from disagreeing.",
     },
     {
         "table": "incident_types",
@@ -371,15 +371,18 @@ TABLE_CATALOG: list[dict[str, Any]] = [
         "foreign_keys": ["last_log_id -> audit_logs.log_id", "created_by -> users.user_id"],
         "prime_attributes": ["checkpoint_id"],
         "non_prime_attributes": ["last_log_id", "records_count", "chain_head_hash", "checkpoint_signature", "created_by", "created_at"],
-        "functional_dependencies": ["checkpoint_id -> last_log_id, records_count, chain_head_hash, checkpoint_signature, created_by, created_at"],
+        "functional_dependencies": [
+            "checkpoint_id -> last_log_id, records_count, chain_head_hash, checkpoint_signature, created_by, created_at",
+            "last_log_id -> records_count, chain_head_hash (audit_logs is append-only)",
+        ],
         "attribute_closure_example": "{checkpoint_id}+ = all 7 attributes",
-        "minimal_cover": ["checkpoint_id -> all non-prime attributes"],
-        "previous_nf": "3NF (cryptographic snapshot)",
-        "normal_form": "3NF (Justified Cryptographic Snapshot)",
+        "minimal_cover": ["checkpoint_id -> last_log_id, checkpoint_signature, created_by, created_at", "last_log_id -> records_count, chain_head_hash"],
+        "previous_nf": "2NF (cryptographic snapshot)",
+        "normal_form": "2NF (Deliberate Cryptographic Snapshot)",
         "classification": "Historical Snapshot Structure",
         "changes_made": "Preserved HMAC-signed checkpoint structure.",
         "justification": "records_count and chain_head_hash capture the exact HMAC-signed state at checkpoint time.",
-        "exceptions": "Point-in-time cryptographic anchor values intentionally retained for offline tamper verification.",
+        "exceptions": "Not in 3NF: last_log_id determines records_count and chain_head_hash but is not a key, because the same log entry can be checkpointed more than once. The copies are deliberate: recomputing them from audit_logs would defeat their purpose as signed evidence of tampering.",
     },
     {
         "table": "event_outbox",
@@ -425,9 +428,9 @@ NORMALIZATION_EXAMPLES: list[dict[str, Any]] = [
     },
     {
         "stage": "3NF -> BCNF",
-        "title": "Every Determinant Must Be a Superkey (and 3NF Trade-off on incidents)",
+        "title": "Every Determinant Must Be a Superkey (and the Trade-off on incidents)",
         "before": "severity(severity_id, level, response_sla_hours, resolution_sla_hours) duplicated sla_policies",
-        "after": "severity(severity_id, level) in BCNF; sla_policies(policy_id, severity_id, version, response_hours, resolution_hours, ...) in BCNF; incidents retains (severity_id, sla_policy_id) in 3NF with trigger consistency.",
+        "after": "severity(severity_id, level) in BCNF; sla_policies(policy_id, severity_id, version, response_hours, resolution_hours, ...) in BCNF; incidents keeps both severity_id and sla_policy_id, so it stays in 2NF, with a trigger for consistency.",
         "reason": "Moving SLA durations exclusively to sla_policies achieves BCNF for severity & sla_policies, while incidents preserves historical policy version pinning.",
     },
     {
@@ -482,8 +485,8 @@ LOSSLESS_AND_DEPENDENCY_PROOFS: dict[str, Any] = {
         },
         {
             "decomposition": "incidents(incident_id, ..., severity_id, sla_policy_id) + sla_policies(policy_id, severity_id, ...)",
-            "status": "Cross-Relation Constraint (3NF + Trigger)",
-            "explanation": "The FD sla_policy_id -> severity_id spans incidents and sla_policies; instead of dropping severity_id (which would complicate current-severity queries and escalation), trg_validate_incident_sla_policy enforces consistency on every INSERT/UPDATE.",
+            "status": "Not Decomposed (Deliberate 2NF + Trigger)",
+            "explanation": "Dropping severity_id would reach BCNF losslessly, because sla_policies already stores policy_id -> severity_id. It is kept to simplify severity queries, and trg_validate_incident_sla_policy enforces consistency on every INSERT/UPDATE.",
         },
     ],
 }
@@ -491,13 +494,15 @@ LOSSLESS_AND_DEPENDENCY_PROOFS: dict[str, Any] = {
 
 def build_normalization_lab_payload() -> dict[str, Any]:
     bcnf_count = sum(1 for t in TABLE_CATALOG if t["normal_form"].startswith("BCNF"))
-    three_nf_count = sum(1 for t in TABLE_CATALOG if "3NF" in t["normal_form"] or t["normal_form"].startswith("BCNF"))
+    three_nf_count = sum(1 for t in TABLE_CATALOG if t["normal_form"].startswith(("3NF", "BCNF")))
+    below_three_nf = [t["table"] for t in TABLE_CATALOG if not t["normal_form"].startswith(("3NF", "BCNF"))]
     exceptions_count = sum(1 for t in TABLE_CATALOG if t["exceptions"] is not None)
     return {
         "overview": {
             "total_tables": len(TABLE_CATALOG),
             "bcnf_tables": bcnf_count,
             "three_nf_or_higher_tables": three_nf_count,
+            "below_three_nf_tables": below_three_nf,
             "documented_exceptions": exceptions_count,
             "removed_legacy_columns": [
                 "users.department",

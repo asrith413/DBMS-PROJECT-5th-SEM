@@ -38,9 +38,10 @@ maps to every major DBMS unit:
                              incidents <-> threat_actors (via incident_threat_actors)
 
 2. Relational Algebra & Normalization (1NF -> 2NF -> 3NF -> BCNF):
-   - 12 normalized tables in PostgreSQL 16 (backend/app/models/entities.py).
+   - 22 normalized tables in PostgreSQL 16 (backend/app/models/entities.py).
    - Zero repeating groups (1NF), zero partial dependencies on composite keys
-     (2NF), zero transitive dependencies (3NF).
+     (2NF), and no transitive dependencies (3NF) except in two tables that are
+     denormalized on purpose: incidents and audit_checkpoints (see Q7).
 
 3. DDL Constraints & Referential Integrity:
    - Primary Keys (single-column & composite), Foreign Keys with explicit
@@ -73,8 +74,8 @@ maps to every major DBMS unit:
 
 Q1: Walk me through your ER diagram. How many tables do you have and why?
 Answer:
-We have 22 normalized relational tables (3NF/BCNF) in PostgreSQL 16 (migration
-`20261206_0009`) and 1 document collection (`security_logs`) in MongoDB 8.0:
+We have 22 relational tables (20 in BCNF) in PostgreSQL 16 (migration
+`20261227_0010`) and 1 document collection (`security_logs`) in MongoDB 8.0:
 - Identity, Roles & Skills: `users`, `departments`, `analysts`, `expertise`,
   `analyst_expertise`
 - Lookup & Policy: `incident_types`, `severity`, `sla_policies`, `asset_types`,
@@ -134,20 +135,24 @@ cryptographic/event envelopes.
 Q6: Prove your schema is in 2NF. Where could a partial dependency happen?
 Answer:
 Partial dependencies only occur with composite candidate keys. In CIMS:
-- 10 tables have single-column PKs, so they are automatically in 2NF.
+- 19 tables have a single-column PK. Of these, only `sla_policies` also has a
+  composite candidate key, `(severity_id, version)`, and no other attribute
+  depends on just one part of it.
+- `analyst_expertise` has composite PK `(analyst_id, expertise_id)`, and both
+  `proficiency_level` and `years_of_experience` need the whole key.
 - `incident_threat_actors` has composite PK `(incident_id, actor_id)` and zero
   non-key attributes, so no partial dependency can exist.
 - `incident_assets` has composite PK `(incident_id, asset_id)` and one non-key
   attribute `impact_type`. `impact_type` (e.g., "Endpoint compromised")
   depends on the *entire* composite key `{incident_id, asset_id} -> impact_type`,
   not on `incident_id` alone or `asset_id` alone. Asset attributes like `name`
-  and `ip_address` stay in `assets`.
+  stay in `assets`.
 
-Q7: Prove your schema is in 3NF. Give concrete examples of transitive
+Q7: Is your schema in 3NF? Give concrete examples of transitive
     dependencies you eliminated.
 Answer:
-In 3NF, no non-prime attribute depends transitively on the primary key via
-another non-prime attribute:
+20 of the 22 tables are; two are deliberately kept in 2NF (see below). In 3NF, no
+non-prime attribute depends transitively on a candidate key. We eliminated:
 1. `users.department` and `assets.department` were removed so both reference
    `departments(department_id, department_name)` via `department_id`.
 2. `assets.type` was removed in favor of `asset_types(asset_type_id, type_name)`,
@@ -157,19 +162,28 @@ another non-prime attribute:
 4. `incident_types(type_id, name, description)` separates type metadata from
    `incidents`.
 
-Q8: What anomalies (Insertion, Update, Deletion) does your 3NF design prevent?
+The two deliberate exceptions:
+- `incidents`: `incident_id -> sla_policy_id -> severity_id` is transitive. We
+  keep `severity_id` so severity filters and reports need no join, and
+  `trg_validate_incident_sla_policy` stops the two columns from disagreeing.
+- `audit_checkpoints`: `last_log_id -> records_count, chain_head_hash`, and
+  `last_log_id` is not a key. The copies are signed evidence, so they must not be
+  recomputed from the audit log they protect.
+
+Q8: What anomalies (Insertion, Update, Deletion) does your normalized design prevent?
 Answer:
 - Insertion anomaly: We can add a new `incident_types` or `severity` tier before
   any incident of that type exists.
-- Update anomaly: Changing an asset's `ip_address` or an SLA hour updates 1 row
-  in `assets` or `severity`, immediately reflected across all joined views.
+- Update anomaly: Renaming a department updates 1 row in `departments`,
+  immediately reflected for every user and asset that references it.
 - Deletion anomaly: Deleting or closing an incident does not erase the master
   `assets` or `threat_actors` record.
 
 Q9: Is your schema in BCNF (Boyce-Codd Normal Form)?
 Answer:
-Yes. In every table, every non-trivial functional dependency `X -> Y` has a
-superkey `X` on the left-hand side (every determinant is a candidate key).
+20 of the 22 tables are: every non-trivial functional dependency `X -> Y` in them
+has a superkey `X` on the left-hand side. `incidents` and `audit_checkpoints` are
+not, because each keeps the deliberate transitive dependency described in Q7.
 
 --------------------------------------------------------------------------------
 2.3. KEYS, CONSTRAINTS & REFERENTIAL INTEGRITY
@@ -293,7 +307,7 @@ Sequential Scan once table size grows.
 
 Q21: Why did you use BOTH PostgreSQL and MongoDB instead of just one database?
 Answer:
-- PostgreSQL excels at structured relational entities, strict 3NF schemas,
+- PostgreSQL excels at structured relational entities, normalized schemas,
   complex multi-table JOINs, ACID transactions, and ordered audit chaining.
 - MongoDB excels at semi-structured, polymorphic security telemetry
   (`security_logs`) where different log sources (EDR, firewall, proxy) carry
@@ -357,11 +371,10 @@ printjson({
 ================================================================================
 4. CIMS 2.0 IMPLEMENTED DBMS ENHANCEMENTS (COMPLETED)
 ================================================================================
-All major DBMS concepts have been implemented and verified (Alembic 0009, 85/85
-tests passing, GitHub Actions CI green):
+All major DBMS concepts have been implemented (latest migration: 20261227_0010):
 
-1. Complete 3NF/BCNF Normalization (Migration 20261206_0009):
-   - 22 normalized tables (19 BCNF, 2 justified 3NF, 0 below 3NF); 9 redundant
+1. Normalization to BCNF, with 2 documented exceptions (Migration 20261206_0009):
+   - 22 normalized tables (20 BCNF, 2 deliberately in 2NF); 9 redundant
      legacy columns removed; derived workload via v_analyst_workload.
 2. PostgreSQL Triggers (5 Active):
    - trg_audit_logs_immutable (blocks UPDATE/DELETE on audit_logs)
@@ -369,8 +382,9 @@ tests passing, GitHub Actions CI green):
    - trg_validate_analyst_role (enforces ANALYST role)
    - trg_enforce_single_primary_analyst (concurrency-safe Primary Analyst lock)
    - trg_validate_incident_sla_policy (keeps severity_id & sla_policy_id aligned)
-3. 11 SQL Views & 10 PL/pgSQL Stored Functions (sp_assign_incident, etc.).
-4. PostgreSQL RBAC Roles (4 roles) & Row-Level Security (p_incidents_rbac).
+3. 11 SQL Views & 12 PL/pgSQL Stored Functions (sp_assign_incident, etc.).
+4. PostgreSQL RBAC Roles (4 roles) & Row-Level Security (p_incidents_rbac),
+   enforced on the restricted login the API uses (cims_app_login).
 5. MongoDB $jsonSchema validation + $text search + PostgreSQL event_outbox.
 6. Read-Only SQL Console (/sql-console) & 12-tab Database Intelligence Lab (/db-lab).
 

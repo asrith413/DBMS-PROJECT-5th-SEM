@@ -1,7 +1,7 @@
 ================================================================================
 CIMS 2.0 — IMPORTANT SQL COMMANDS (BASIC TO HARD)
 ================================================================================
-Schema Version: PostgreSQL 16 (Normalized 3NF/BCNF, Migration 20261206_0009)
+Schema Version: PostgreSQL 16 (20 of 22 tables in BCNF, Migration 20261227_0010)
 Tip: All SELECT / WITH queries below can be run directly in the Admin SQL Console
      (/sql-console) or via psql!
 ================================================================================
@@ -303,6 +303,8 @@ LEVEL 5: HARD / ADVANCED POSTGRESQL & DBMS INTERNALS
 5.8 Testing Row-Level Security (RLS) under cims_app Role (run in psql)
     BEGIN;
     SET LOCAL ROLE cims_app;
+    -- No identity set yet, so the policy hides every row (returns 0):
+    SELECT COUNT(*) FROM incidents;
     SELECT set_config('app.current_user_role', 'REPORTER', true);
     SELECT set_config('app.current_user_id', '4', true);
     SELECT incident_id, title, reported_by FROM incidents;
