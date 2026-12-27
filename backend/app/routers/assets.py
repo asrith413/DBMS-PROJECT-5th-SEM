@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import AdminOrAnalyst, CurrentUser, DatabaseSession
-from app.models import Asset, Incident, IncidentAsset, IncidentAssignment, Role
+from app.models import Asset, AssetNetworkAddress, Incident, IncidentAsset, IncidentAssignment, Role
+from app.services.normalization_service import resolve_asset_type_id, resolve_department_id
 from app.schemas.common import Message
 from app.schemas.resources import (
     AssetCreate,
@@ -50,8 +53,33 @@ def list_assets(current_user: CurrentUser, db: DatabaseSession) -> list[Asset]:
 def create_asset(
     payload: AssetCreate, _: AdminOrAnalyst, db: DatabaseSession
 ) -> Asset:
-    asset = Asset(**payload.model_dump())
+    asset_type_id = resolve_asset_type_id(db, type_name=payload.type)
+    department_id = resolve_department_id(db, department_name=payload.department)
+    if payload.ip_address:
+        conflict = db.scalar(
+            select(AssetNetworkAddress.address_id).where(
+                AssetNetworkAddress.ip_address == payload.ip_address,
+                AssetNetworkAddress.assigned_until.is_(None),
+            )
+        )
+        if conflict is not None:
+            raise HTTPException(status_code=409, detail="An asset with this IP address already exists.")
+    asset = Asset(
+        name=payload.name.strip(),
+        asset_type_id=asset_type_id,
+        department_id=department_id,
+    )
     db.add(asset)
+    db.flush()
+    if payload.ip_address:
+        db.add(
+            AssetNetworkAddress(
+                asset_id=asset.asset_id,
+                ip_address=payload.ip_address,
+                interface_name="eth0",
+                is_primary=True,
+            )
+        )
     try:
         db.commit()
     except IntegrityError:
@@ -113,8 +141,39 @@ def update_asset(
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
     require_asset_access(db, asset_id, current_user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(asset, field, value)
+    values = payload.model_dump(exclude_unset=True)
+    if "name" in values and values["name"] is not None:
+        asset.name = values["name"].strip()
+    if "type" in values and values["type"] is not None:
+        asset.asset_type_id = resolve_asset_type_id(db, type_name=values["type"])
+    if "department" in values and values["department"] is not None:
+        asset.department_id = resolve_department_id(db, department_name=values["department"])
+    if "ip_address" in values:
+        new_ip = values["ip_address"]
+        if new_ip:
+            conflict = db.scalar(
+                select(AssetNetworkAddress.address_id).where(
+                    AssetNetworkAddress.ip_address == new_ip,
+                    AssetNetworkAddress.assigned_until.is_(None),
+                    AssetNetworkAddress.asset_id != asset.asset_id,
+                )
+            )
+            if conflict is not None:
+                raise HTTPException(status_code=409, detail="An asset with this IP address already exists.")
+        now = datetime.now(timezone.utc)
+        for addr in asset.network_addresses:
+            if addr.assigned_until is None and addr.is_primary:
+                addr.assigned_until = now
+        if new_ip:
+            db.add(
+                AssetNetworkAddress(
+                    asset_id=asset.asset_id,
+                    ip_address=new_ip,
+                    interface_name="eth0",
+                    is_primary=True,
+                    assigned_from=now,
+                )
+            )
     try:
         db.commit()
     except IntegrityError:

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.dependencies import AdminUser, DatabaseSession
+from app.dependencies import AdminUser, ReadOnlyDatabaseSession
 from app.schemas.common import RequestModel
 
 
@@ -106,7 +106,7 @@ def _serialize_cell(value: Any, column_name: str) -> Any:
 def execute_readonly_query(
     payload: SqlQueryRequest,
     _: AdminUser,
-    db: DatabaseSession,
+    db: ReadOnlyDatabaseSession,
 ) -> SqlQueryResponse:
     cleaned_sql = validate_readonly_sql(payload.query)
     started = time.perf_counter()

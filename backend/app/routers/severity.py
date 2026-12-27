@@ -1,9 +1,11 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import AdminUser, CurrentUser, DatabaseSession
-from app.models import Incident, Severity
+from app.models import Incident, Severity, SlaPolicy
 from app.schemas.common import Message
 from app.schemas.resources import SeverityCreate, SeverityRead, SeverityUpdate
 
@@ -21,16 +23,28 @@ def validate_sla(response_hours: int, resolution_hours: int) -> None:
 
 @router.get("", response_model=list[SeverityRead])
 def list_severity(_: CurrentUser, db: DatabaseSession) -> list[Severity]:
-    return list(db.scalars(select(Severity).order_by(Severity.resolution_sla_hours)).all())
+    items = list(db.scalars(select(Severity)).all())
+    items.sort(key=lambda s: s.resolution_sla_hours)
+    return items
 
 
 @router.post("", response_model=SeverityRead, status_code=status.HTTP_201_CREATED)
 def create_severity(
-    payload: SeverityCreate, _: AdminUser, db: DatabaseSession
+    payload: SeverityCreate, current_admin: AdminUser, db: DatabaseSession
 ) -> Severity:
-    item = Severity(**payload.model_dump())
+    item = Severity(level=payload.level)
     db.add(item)
     try:
+        db.flush()
+        db.add(
+            SlaPolicy(
+                severity_id=item.severity_id,
+                version=1,
+                response_hours=payload.response_sla_hours,
+                resolution_hours=payload.resolution_sla_hours,
+                created_by=current_admin.user_id,
+            )
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -43,7 +57,7 @@ def create_severity(
 def update_severity(
     severity_id: int,
     payload: SeverityUpdate,
-    _: AdminUser,
+    current_admin: AdminUser,
     db: DatabaseSession,
 ) -> Severity:
     item = db.scalar(
@@ -68,8 +82,24 @@ def update_severity(
     response = values.get("response_sla_hours", item.response_sla_hours)
     resolution = values.get("resolution_sla_hours", item.resolution_sla_hours)
     validate_sla(response, resolution)
-    for field, value in values.items():
-        setattr(item, field, value)
+    if "level" in values and values["level"] is not None:
+        item.level = values["level"]
+    if {"response_sla_hours", "resolution_sla_hours"} & values.keys():
+        now = datetime.now(timezone.utc)
+        max_ver = max((p.version for p in item.sla_policies), default=0)
+        for p in item.sla_policies:
+            if p.effective_until is None:
+                p.effective_until = now
+        db.add(
+            SlaPolicy(
+                severity_id=item.severity_id,
+                version=max_ver + 1,
+                response_hours=response,
+                resolution_hours=resolution,
+                effective_from=now,
+                created_by=current_admin.user_id,
+            )
+        )
     try:
         db.commit()
     except IntegrityError:

@@ -13,6 +13,7 @@ from app.routers import (
     auth,
     incident_types,
     incidents,
+    normalization,
     reports,
     security_logs,
     severity,
@@ -64,6 +65,7 @@ for api_router in (
     security_logs.router,
     audit_logs.router,
     reports.router,
+    normalization.router,
     sql_console.router,
     db_lab.router,
 ):

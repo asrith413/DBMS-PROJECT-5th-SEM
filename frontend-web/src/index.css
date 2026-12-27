@@ -308,6 +308,15 @@ html.light .text-emerald-400 {
   font-weight: 600;
 }
 
+/* High-contrast Violets (ML Severity Advisory, Badges) */
+html.light .text-violet-100,
+html.light .text-violet-200,
+html.light .text-violet-300,
+html.light .text-violet-400 {
+  color: #5b21b6 !important;
+  font-weight: 600;
+}
+
 /* High-contrast StatCards */
 html.light article.border-cyan-500\/20 {
   border-left-color: #0284c7 !important;

@@ -26,6 +26,7 @@ from app.services.auth_service import (
     revoke_token,
     verify_password,
 )
+from app.services.normalization_service import resolve_department_id
 from app.services.rate_limiter import enforce_rate_limit
 
 
@@ -45,12 +46,13 @@ def register(
         raise HTTPException(
             status_code=409, detail="An account with this email already exists."
         )
+    dept_id = resolve_department_id(db, department_name=payload.department)
     user = User(
         name=payload.name.strip(),
         email=email,
         password_hash=hash_password(payload.password),
         role=Role.REPORTER,
-        department=payload.department,
+        department_id=dept_id,
     )
     db.add(user)
     try:

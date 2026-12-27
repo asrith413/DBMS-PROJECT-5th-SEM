@@ -19,9 +19,14 @@
 | `trg_audit_logs_immutable` | `audit_logs` | `BEFORE UPDATE OR DELETE` (ROW) | Enforces append-only immutability by raising an exception on mutation attempts. |
 | `trg_validate_incident_transition` | `incidents` | `BEFORE UPDATE OF status` (ROW) | Enforces 6-stage state machine, assignment prerequisite for `Assigned`, and `resolved_date` on `Resolved`. |
 | `trg_validate_analyst_role` | `analysts` | `BEFORE INSERT OR UPDATE` (ROW) | Ensures only users with `role = 'ANALYST'` can hold an analyst profile. |
-| `trg_sync_analyst_workload` | `incident_assignment` | `AFTER INSERT OR UPDATE OR DELETE` (ROW) | Recomputes `analysts.workload` from active unresolved assignments. |
+| `trg_enforce_single_primary_analyst` | `incident_assignment` | `BEFORE INSERT OR UPDATE OF incident_id, role_id, ended_at` (ROW) | Locks the incident and rejects a second active Primary Analyst. |
+| `trg_validate_incident_sla_policy` | `incidents` | `BEFORE INSERT OR UPDATE OF severity_id, sla_policy_id` (ROW) | Rejects an SLA policy that belongs to a different severity. |
+
+Each trigger calls its own `fn_*` function, so the schema has 12 functions in total: the 7 above and these 5. Migration `20261206_0009` removed `trg_sync_analyst_workload`, because workload is now derived by `v_analyst_workload`.
 
 ## 3. SQL Views (11 Total)
+
+All views use `security_invoker = true`, so they apply the caller's privileges and row-level security.
 
 1. `v_incident_overview`
 2. `v_active_assignments`

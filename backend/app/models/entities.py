@@ -66,7 +66,6 @@ class User(Base):
         default=Role.REPORTER,
         index=True,
     )
-    department: Mapped[str | None] = mapped_column(String(120))
     department_id: Mapped[int | None] = mapped_column(
         ForeignKey("departments.department_id", ondelete="RESTRICT"),
         index=True,
@@ -78,6 +77,7 @@ class User(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
 
+    department_rel: Mapped[Department | None] = relationship("Department", lazy="selectin")
     analyst_profile: Mapped[Analyst | None] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
@@ -87,25 +87,49 @@ class User(Base):
     actions: Mapped[list[Action]] = relationship(back_populates="performer")
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="performer")
 
+    @property
+    def department(self) -> str | None:
+        return self.department_rel.department_name if self.department_rel is not None else None
+
 
 class Analyst(Base):
     __tablename__ = "analysts"
-    __table_args__ = (
-        CheckConstraint("workload >= 0", name="analyst_workload_nonnegative"),
-    )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
     )
-    expertise: Mapped[str] = mapped_column(String(255), nullable=False)
-    workload: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
 
     user: Mapped[User] = relationship(back_populates="analyst_profile")
+    expertise_links: Mapped[list[AnalystExpertise]] = relationship(
+        "AnalystExpertise",
+        back_populates="analyst",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
     assignments: Mapped[list[IncidentAssignment]] = relationship(
         back_populates="analyst"
     )
+
+    @property
+    def expertise(self) -> str:
+        names = sorted(
+            {
+                link.expertise_rel.expertise_name
+                for link in self.expertise_links
+                if link.expertise_rel is not None
+            }
+        )
+        return ", ".join(names) if names else "Generalist"
+
+    @property
+    def workload(self) -> int:
+        return sum(
+            1
+            for a in self.assignments
+            if a.ended_at is None
+            and a.incident is not None
+            and a.incident.status not in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED)
+        )
 
 
 class IncidentType(Base):
@@ -120,21 +144,30 @@ class IncidentType(Base):
 
 class Severity(Base):
     __tablename__ = "severity"
-    __table_args__ = (
-        CheckConstraint("response_sla_hours > 0", name="response_sla_positive"),
-        CheckConstraint("resolution_sla_hours > 0", name="resolution_sla_positive"),
-        CheckConstraint(
-            "resolution_sla_hours >= response_sla_hours",
-            name="resolution_not_shorter_than_response",
-        ),
-    )
 
     severity_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     level: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
-    response_sla_hours: Mapped[int] = mapped_column(Integer, nullable=False)
-    resolution_sla_hours: Mapped[int] = mapped_column(Integer, nullable=False)
 
     incidents: Mapped[list[Incident]] = relationship(back_populates="severity")
+    sla_policies: Mapped[list[SlaPolicy]] = relationship(
+        "SlaPolicy", back_populates="severity", lazy="selectin"
+    )
+
+    def _active_policy(self) -> SlaPolicy | None:
+        active = [p for p in self.sla_policies if p.effective_until is None]
+        if not active:
+            return max(self.sla_policies, key=lambda p: p.version, default=None)
+        return max(active, key=lambda p: p.version)
+
+    @property
+    def response_sla_hours(self) -> int:
+        policy = self._active_policy()
+        return policy.response_hours if policy is not None else 24
+
+    @property
+    def resolution_sla_hours(self) -> int:
+        policy = self._active_policy()
+        return policy.resolution_hours if policy is not None else 72
 
 
 class Incident(Base):
@@ -193,8 +226,9 @@ class Incident(Base):
         ForeignKey("users.user_id", ondelete="RESTRICT"),
         index=True,
     )
-    sla_policy_id: Mapped[int | None] = mapped_column(
+    sla_policy_id: Mapped[int] = mapped_column(
         ForeignKey("sla_policies.policy_id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
 
@@ -227,21 +261,43 @@ class Asset(Base):
 
     asset_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
-    type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    asset_type_id: Mapped[int | None] = mapped_column(
+    asset_type_id: Mapped[int] = mapped_column(
         ForeignKey("asset_types.asset_type_id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
-    ip_address: Mapped[str | None] = mapped_column(String(45), unique=True)
-    department: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
-    department_id: Mapped[int | None] = mapped_column(
+    department_id: Mapped[int] = mapped_column(
         ForeignKey("departments.department_id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
 
+    asset_type_rel: Mapped[AssetType] = relationship("AssetType", lazy="selectin")
+    department_rel: Mapped[Department] = relationship("Department", lazy="selectin")
+    network_addresses: Mapped[list[AssetNetworkAddress]] = relationship(
+        "AssetNetworkAddress",
+        back_populates="asset",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
     incident_links: Mapped[list[IncidentAsset]] = relationship(
         back_populates="asset", passive_deletes="all"
     )
+
+    @property
+    def type(self) -> str:
+        return self.asset_type_rel.type_name if self.asset_type_rel is not None else "Unspecified"
+
+    @property
+    def department(self) -> str:
+        return self.department_rel.department_name if self.department_rel is not None else "Unassigned"
+
+    @property
+    def ip_address(self) -> str | None:
+        active = [a for a in self.network_addresses if a.assigned_until is None]
+        primary = [a for a in active if a.is_primary]
+        chosen = primary[0] if primary else (active[0] if active else None)
+        return str(chosen.ip_address).split("/")[0] if chosen is not None else None
 
 
 class IncidentAsset(Base):
@@ -278,13 +334,6 @@ class IncidentAssignment(Base):
             name="assignment_valid_end",
         ),
         Index("ix_assignment_incident_date", "incident_id", "assigned_date"),
-        Index(
-            "uq_incident_one_active_primary_analyst",
-            "incident_id",
-            unique=True,
-            postgresql_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
-            sqlite_where=text("ended_at IS NULL AND role = 'Primary Analyst'"),
-        ),
     )
 
     assignment_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -304,14 +353,9 @@ class IncidentAssignment(Base):
         default=utc_now,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    role: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-        default="Primary Analyst",
-        server_default="Primary Analyst",
-    )
-    role_id: Mapped[int | None] = mapped_column(
+    role_id: Mapped[int] = mapped_column(
         ForeignKey("assignment_roles.role_id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -322,6 +366,11 @@ class IncidentAssignment(Base):
 
     incident: Mapped[Incident] = relationship(back_populates="assignments")
     analyst: Mapped[Analyst] = relationship(back_populates="assignments")
+    role_rel: Mapped[AssignmentRole] = relationship("AssignmentRole", lazy="selectin")
+
+    @property
+    def role(self) -> str:
+        return self.role_rel.role_name if self.role_rel is not None else "Primary Analyst"
 
 
 class Action(Base):
@@ -480,8 +529,14 @@ class Expertise(Base):
 class AnalystExpertise(Base):
     __tablename__ = "analyst_expertise"
     __table_args__ = (
-        CheckConstraint("proficiency_level BETWEEN 1 AND 5", name="proficiency_range"),
-        CheckConstraint("years_of_experience >= 0", name="experience_nonnegative"),
+        CheckConstraint(
+            "proficiency_level IS NULL OR (proficiency_level BETWEEN 1 AND 5)",
+            name="proficiency_range",
+        ),
+        CheckConstraint(
+            "years_of_experience IS NULL OR years_of_experience >= 0",
+            name="experience_nonnegative",
+        ),
     )
 
     analyst_id: Mapped[int] = mapped_column(
@@ -492,8 +547,11 @@ class AnalystExpertise(Base):
         primary_key=True,
         index=True,
     )
-    proficiency_level: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
-    years_of_experience: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    proficiency_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    years_of_experience: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    analyst: Mapped[Analyst] = relationship("Analyst", back_populates="expertise_links")
+    expertise_rel: Mapped[Expertise] = relationship("Expertise", lazy="selectin")
 
 
 class AssetType(Base):
@@ -553,6 +611,9 @@ class SlaPolicy(Base):
     )
 
 
+    severity: Mapped[Severity] = relationship("Severity", back_populates="sla_policies")
+
+
 class AssetNetworkAddress(Base):
     __tablename__ = "asset_network_addresses"
     __table_args__ = (
@@ -581,6 +642,8 @@ class AssetNetworkAddress(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
     assigned_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    asset: Mapped[Asset] = relationship("Asset", back_populates="network_addresses")
 
 
 class AuditCheckpoint(Base):

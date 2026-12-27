@@ -309,7 +309,7 @@ export default function DashboardPage() {
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-700/60 pt-4 font-mono text-xs">
             <div>
               <p className="text-[10px] uppercase tracking-wider text-slate-500">Scope</p>
-              <p className="mt-0.5 font-semibold text-slate-200">{isAdmin ? 'Org-Wide (3NF)' : `${user.role} Scoped`}</p>
+              <p className="mt-0.5 font-semibold text-slate-200">{isAdmin ? 'Org-Wide' : `${user.role} Scoped`}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wider text-slate-500">Breaches</p>

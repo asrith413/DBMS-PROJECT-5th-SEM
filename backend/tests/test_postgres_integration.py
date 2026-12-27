@@ -33,37 +33,55 @@ def test_postgresql_triggers_views_rls_and_procedures():
         outer_tx = conn.begin()
         try:
             suffix = uuid4().hex[:8]
+            dept_id = conn.execute(
+                text(
+                    "INSERT INTO departments (department_name, description) "
+                    "VALUES (:name, 'CI department') RETURNING department_id"
+                ),
+                {"name": f"CI_Dept_{suffix}"},
+            ).scalar_one()
             admin_id = conn.execute(
                 text(
-                    "INSERT INTO users (name, email, password_hash, role, department) "
-                    "VALUES ('CI Admin', :email, 'hash', 'ADMIN', 'SOC') RETURNING user_id"
+                    "INSERT INTO users (name, email, password_hash, role, department_id) "
+                    "VALUES ('CI Admin', :email, 'hash', 'ADMIN', :did) RETURNING user_id"
                 ),
-                {"email": f"ci_admin_{suffix}@cims.edu"},
+                {"email": f"ci_admin_{suffix}@cims.edu", "did": dept_id},
             ).scalar_one()
             analyst_id = conn.execute(
                 text(
-                    "INSERT INTO users (name, email, password_hash, role, department) "
-                    "VALUES ('CI Analyst', :email, 'hash', 'ANALYST', 'SOC') RETURNING user_id"
+                    "INSERT INTO users (name, email, password_hash, role, department_id) "
+                    "VALUES ('CI Analyst', :email, 'hash', 'ANALYST', :did) RETURNING user_id"
                 ),
-                {"email": f"ci_analyst_{suffix}@cims.edu"},
+                {"email": f"ci_analyst_{suffix}@cims.edu", "did": dept_id},
             ).scalar_one()
             conn.execute(
-                text("INSERT INTO analysts (user_id, expertise, workload) VALUES (:id, 'Phishing', 0)"),
+                text("INSERT INTO analysts (user_id) VALUES (:id)"),
                 {"id": analyst_id},
+            )
+            exp_id = conn.execute(
+                text(
+                    "INSERT INTO expertise (expertise_name, description) "
+                    "VALUES (:name, 'CI expertise') RETURNING expertise_id"
+                ),
+                {"name": f"CI_Phishing_{suffix}"},
+            ).scalar_one()
+            conn.execute(
+                text("INSERT INTO analyst_expertise (analyst_id, expertise_id) VALUES (:aid, :eid)"),
+                {"aid": analyst_id, "eid": exp_id},
             )
             rep_a = conn.execute(
                 text(
-                    "INSERT INTO users (name, email, password_hash, role, department) "
-                    "VALUES ('CI Rep A', :email, 'hash', 'REPORTER', 'Finance') RETURNING user_id"
+                    "INSERT INTO users (name, email, password_hash, role, department_id) "
+                    "VALUES ('CI Rep A', :email, 'hash', 'REPORTER', :did) RETURNING user_id"
                 ),
-                {"email": f"ci_rep_a_{suffix}@cims.edu"},
+                {"email": f"ci_rep_a_{suffix}@cims.edu", "did": dept_id},
             ).scalar_one()
             rep_b = conn.execute(
                 text(
-                    "INSERT INTO users (name, email, password_hash, role, department) "
-                    "VALUES ('CI Rep B', :email, 'hash', 'REPORTER', 'HR') RETURNING user_id"
+                    "INSERT INTO users (name, email, password_hash, role, department_id) "
+                    "VALUES ('CI Rep B', :email, 'hash', 'REPORTER', :did) RETURNING user_id"
                 ),
-                {"email": f"ci_rep_b_{suffix}@cims.edu"},
+                {"email": f"ci_rep_b_{suffix}@cims.edu", "did": dept_id},
             ).scalar_one()
 
             type_id = conn.execute(
@@ -75,25 +93,32 @@ def test_postgresql_triggers_views_rls_and_procedures():
             ).scalar_one()
             sev_id = conn.execute(
                 text(
-                    "INSERT INTO severity (level, response_sla_hours, resolution_sla_hours) "
-                    "VALUES (:lvl, 2, 24) RETURNING severity_id"
+                    "INSERT INTO severity (level) "
+                    "VALUES (:lvl) RETURNING severity_id"
                 ),
                 {"lvl": f"CI_Sev_{suffix[:10]}"},
+            ).scalar_one()
+            sla_policy_id = conn.execute(
+                text(
+                    "INSERT INTO sla_policies (severity_id, version, response_hours, resolution_hours, created_by) "
+                    "VALUES (:sid, 1, 2, 24, :adm) RETURNING policy_id"
+                ),
+                {"sid": sev_id, "adm": admin_id},
             ).scalar_one()
 
             inc_a = conn.execute(
                 text(
-                    "INSERT INTO incidents (title, description, type_id, severity_id, reported_by, status) "
-                    "VALUES ('CI Incident A', 'Owned by Reporter A', :tid, :sid, :rep, 'Open') RETURNING incident_id"
+                    "INSERT INTO incidents (title, description, type_id, severity_id, sla_policy_id, reported_by, status) "
+                    "VALUES ('CI Incident A', 'Owned by Reporter A', :tid, :sid, :pid, :rep, 'Open') RETURNING incident_id"
                 ),
-                {"tid": type_id, "sid": sev_id, "rep": rep_a},
+                {"tid": type_id, "sid": sev_id, "pid": sla_policy_id, "rep": rep_a},
             ).scalar_one()
             inc_b = conn.execute(
                 text(
-                    "INSERT INTO incidents (title, description, type_id, severity_id, reported_by, status) "
-                    "VALUES ('CI Incident B', 'Owned by Reporter B', :tid, :sid, :rep, 'Open') RETURNING incident_id"
+                    "INSERT INTO incidents (title, description, type_id, severity_id, sla_policy_id, reported_by, status) "
+                    "VALUES ('CI Incident B', 'Owned by Reporter B', :tid, :sid, :pid, :rep, 'Open') RETURNING incident_id"
                 ),
-                {"tid": type_id, "sid": sev_id, "rep": rep_b},
+                {"tid": type_id, "sid": sev_id, "pid": sla_policy_id, "rep": rep_b},
             ).scalar_one()
 
             # Assign inc_a to analyst via sp_assign_incident

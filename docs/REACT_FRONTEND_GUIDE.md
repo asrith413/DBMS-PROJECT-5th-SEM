@@ -350,7 +350,7 @@ The test exercises:
 
 ## 14. Known Limitations
 
-- **Session Expiry Renewal**: The backend does not implement refresh tokens; token expiration requires re-authenticating through `/login`.
+- **Session Expiry Renewal**: Expired access tokens are renewed automatically through `POST /auth/refresh`. The backend keeps revoked tokens in memory, so a backend restart forgets them.
 - **Query Limits**: Paginated queries in the frontend currently fetch up to 200 items per batch (matching backend default limits).
 - **Manual Log Ingestion**: Security logs are created manually through the dialog or scripts; there is no live streaming Syslog/SIEM ingestion pipeline.
 - **Browser Requirement for E2E**: Playwright tests require an installed Chromium/Edge browser on the host system.

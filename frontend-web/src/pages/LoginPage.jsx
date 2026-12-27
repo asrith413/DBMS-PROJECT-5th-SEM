@@ -124,7 +124,7 @@ export default function LoginPage() {
                   Polyglot DBMS Architecture
                 </div>
                 <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                  3NF // ACID + BSON
+                  SQL // ACID + BSON
                 </span>
               </div>
               <div className="grid grid-cols-2 divide-x divide-y divide-slate-700/50 sm:grid-cols-4 sm:divide-y-0">

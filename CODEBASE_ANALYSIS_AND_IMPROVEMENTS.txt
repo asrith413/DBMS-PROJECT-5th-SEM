@@ -8,6 +8,31 @@ Architecture: Polyglot Persistence (PostgreSQL 16 + MongoDB 8.0) + FastAPI +
               React 18 / Vite 6 (Primary UI) + Streamlit (Legacy UI)
 ================================================================================
 
+STATUS UPDATE (2026-12-27)
+--------------------------------------------------------------------------------
+Sections 1-5 describe the project as it was on 2026-12-05, before CIMS 2.0 (12
+tables and 3 migrations then, 22 tables and 10 migrations now). See README.md
+for the current state. Recommendations in Section 6 now stand as follows:
+
+  1. Rate limiting on auth endpoints ...... DONE (in memory; lost on restart)
+  2. HTTP security headers ................ DONE
+  3. MongoDB auth & default DB password ... PARTLY (production mode rejects both;
+                                            local MongoDB is still open)
+  4. Refresh tokens & revocation .......... PARTLY (60-minute access tokens;
+                                            revocations in memory; refresh token
+                                            in sessionStorage, not HttpOnly)
+  5. SLA aggregation in SQL ............... DONE (v_sla_breach_report)
+  6. MongoDB text index ................... DONE for search; source, severity and
+                                            event_type still use regex filters
+  7. Pagination totals .................... OPEN
+  8. Security logs in audit chain / outbox  PARTLY (event_outbox exists, but is
+                                            not fully transactional and is
+                                            processed by hand)
+  9. Larger ML dataset & metrics .......... OPEN (32 rows)
+ 10. Frontend unit tests .................. OPEN
+ 11. Dockerfiles for backend & frontend ... OPEN
+ 12. Archive the Streamlit frontend ....... OPEN (marked as legacy in README.md)
+
 TABLE OF CONTENTS
 --------------------------------------------------------------------------------
 1. Executive Summary

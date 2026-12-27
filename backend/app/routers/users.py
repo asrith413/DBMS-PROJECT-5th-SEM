@@ -7,6 +7,7 @@ from app.models import Role, User
 from app.schemas.common import Message
 from app.schemas.users import UserCreate, UserRead, UserUpdate
 from app.services.auth_service import hash_password
+from app.services.normalization_service import resolve_department_id
 
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -22,12 +23,13 @@ def create_user(payload: UserCreate, _: AdminUser, db: DatabaseSession) -> User:
     email = payload.email.lower()
     if db.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    dept_id = resolve_department_id(db, department_name=payload.department)
     user = User(
         name=payload.name.strip(),
         email=email,
         password_hash=hash_password(payload.password),
         role=payload.role,
-        department=payload.department,
+        department_id=dept_id,
     )
     db.add(user)
     try:
@@ -73,6 +75,9 @@ def update_user(
             )
     if "email" in values:
         values["email"] = str(values["email"]).lower()
+    if "department" in values:
+        dept_name = values.pop("department")
+        user.department_id = resolve_department_id(db, department_name=dept_name)
     for field, value in values.items():
         setattr(user, field, value)
     if password:

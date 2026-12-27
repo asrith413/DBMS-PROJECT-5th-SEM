@@ -7,6 +7,7 @@ from app.dependencies import AdminUser, CurrentUser, DatabaseSession
 from app.models import Analyst, IncidentAssignment, Role, User
 from app.schemas.analysts import AnalystCreate, AnalystRead, AnalystUpdate
 from app.schemas.common import Message
+from app.services.normalization_service import compute_workload_map, sync_analyst_expertise
 
 
 router = APIRouter(prefix="/analysts", tags=["Analysts"])
@@ -14,8 +15,11 @@ router = APIRouter(prefix="/analysts", tags=["Analysts"])
 
 @router.get("", response_model=list[AnalystRead])
 def list_analysts(_: AdminUser, db: DatabaseSession) -> list[Analyst]:
-    query = select(Analyst).options(joinedload(Analyst.user)).order_by(Analyst.workload, Analyst.user_id)
-    return list(db.scalars(query).all())
+    query = select(Analyst).options(joinedload(Analyst.user)).order_by(Analyst.user_id)
+    analysts = list(db.scalars(query).all())
+    workload_map = compute_workload_map(db)
+    analysts.sort(key=lambda a: (workload_map.get(a.user_id, 0), a.user_id))
+    return analysts
 
 
 @router.post("", response_model=AnalystRead, status_code=status.HTTP_201_CREATED)
@@ -29,8 +33,10 @@ def create_analyst(
         raise HTTPException(status_code=409, detail="The user must have the ANALYST role.")
     if db.get(Analyst, payload.user_id):
         raise HTTPException(status_code=409, detail="Analyst profile already exists.")
-    analyst = Analyst(user_id=user.user_id, expertise=payload.expertise, workload=0)
+    analyst = Analyst(user_id=user.user_id)
     db.add(analyst)
+    db.flush()
+    sync_analyst_expertise(db, analyst_id=analyst.user_id, expertise_text=payload.expertise)
     db.commit()
     db.refresh(analyst)
     return analyst
@@ -60,7 +66,7 @@ def update_analyst(
     analyst = db.get(Analyst, analyst_id)
     if analyst is None:
         raise HTTPException(status_code=404, detail="Analyst not found.")
-    analyst.expertise = payload.expertise
+    sync_analyst_expertise(db, analyst_id=analyst.user_id, expertise_text=payload.expertise)
     db.commit()
     db.refresh(analyst)
     return analyst

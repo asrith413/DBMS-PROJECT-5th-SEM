@@ -259,13 +259,24 @@ def test_analyst_asset_inventory_is_limited_to_assigned_incidents(
     )
     assert link.status_code == 201, link.text
 
+    from app.models import AssetNetworkAddress
+    from app.services.normalization_service import resolve_asset_type_id, resolve_department_id
+
     unrelated = Asset(
         name="Unrelated Internal Asset",
-        type="Server",
-        ip_address="192.0.2.90",
-        department="Operations",
+        asset_type_id=resolve_asset_type_id(context["db"], type_name="Server"),
+        department_id=resolve_department_id(context["db"], department_name="Operations"),
     )
     context["db"].add(unrelated)
+    context["db"].flush()
+    context["db"].add(
+        AssetNetworkAddress(
+            asset_id=unrelated.asset_id,
+            ip_address="192.0.2.90",
+            interface_name="eth0",
+            is_primary=True,
+        )
+    )
     context["db"].commit()
 
     response = client.get("/assets", headers=analyst_headers)
@@ -308,10 +319,12 @@ def test_reporter_incident_detail_hides_sensitive_relations(
     db.add(threat_actor)
     db.flush()
 
+    from app.services.normalization_service import resolve_assignment_role_id
+
     assignment = IncidentAssignment(
         incident_id=incident_id,
         analyst_id=context["analyst_user"].user_id,
-        role="Primary Analyst",
+        role_id=resolve_assignment_role_id(db, role_name="Primary Analyst"),
     )
     asset_link = IncidentAsset(
         incident_id=incident_id,
@@ -382,11 +395,54 @@ def test_production_settings_reject_default_credentials_and_localhost_cors():
         environment="production",
         jwt_secret_key=STRONG_JWT_SECRET,
         database_url="postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+        app_database_url="postgresql+psycopg://api:Str0ngApi!Pass@db.example.com:5432/cims",
+        readonly_database_url="postgresql+psycopg://ro:Str0ngRo!Pass@db.example.com:5432/cims",
         mongodb_uri="mongodb://user:pass@mongo.example.com:27017/cims_logs?authSource=admin",
         cors_origins="https://soc.example.com",
         _env_file=None,
     )
     assert valid_prod.environment == "production"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"app_database_url": None},
+        {"readonly_database_url": None},
+        {"app_database_url": "postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims"},
+        {"app_database_url": "postgresql+psycopg://api:cims_app_password@db.example.com:5432/cims"},
+    ],
+    ids=["no-app-login", "no-readonly-login", "api-uses-owner", "demo-password"],
+)
+def test_production_settings_require_separate_restricted_database_logins(overrides):
+    values = {
+        "environment": "production",
+        "jwt_secret_key": STRONG_JWT_SECRET,
+        "database_url": "postgresql+psycopg://cims:Str0ngProd!Pass@db.example.com:5432/cims",
+        "app_database_url": "postgresql+psycopg://api:Str0ngApi!Pass@db.example.com:5432/cims",
+        "readonly_database_url": "postgresql+psycopg://ro:Str0ngRo!Pass@db.example.com:5432/cims",
+        "mongodb_uri": "mongodb://user:pass@mongo.example.com:27017/cims_logs?authSource=admin",
+        "cors_origins": "https://soc.example.com",
+    }
+    Settings(**values, _env_file=None)
+    with pytest.raises(ValidationError, match="Production"):
+        Settings(**{**values, **overrides}, _env_file=None)
+
+
+def test_restricted_logins_are_derived_from_the_owner_url_in_development():
+    settings = Settings(
+        jwt_secret_key=STRONG_JWT_SECRET,
+        database_url="postgresql+psycopg://cims:local-secret@127.0.0.1:6543/cims_dev",
+        app_database_url=None,
+        readonly_database_url=None,
+        _env_file=None,
+    )
+    assert settings.runtime_database_url == (
+        "postgresql+psycopg://cims_app_login:cims_app_password@127.0.0.1:6543/cims_dev"
+    )
+    assert settings.console_database_url == (
+        "postgresql+psycopg://cims_readonly_login:cims_readonly_password@127.0.0.1:6543/cims_dev"
+    )
 
 
 def test_http_security_headers_present_on_responses(context):
@@ -462,3 +518,42 @@ def test_refresh_token_rotation_and_logout_revocation(context):
         "/auth/refresh", json={"refresh_token": rotated["refresh_token"]}
     )
     assert after_logout_refresh.status_code == 401
+
+
+def test_network_addresses_require_access_to_the_asset(
+    context, admin_headers, analyst_headers, reporter_headers
+):
+    client = context["client"]
+    asset_id = context["asset"].asset_id
+    incident_id = context["incident"].incident_id
+    path = f"/assets/{asset_id}/network-addresses"
+    new_address = {"ip_address": "10.1.1.26", "interface_name": "eth1", "is_primary": True}
+    before = client.get(path, headers=admin_headers).json()
+    retire_path = f"{path}/{before[0]['address_id']}/retire"
+
+    # The analyst has no active assignment on an incident involving this asset.
+    for headers, expected in ((analyst_headers, 404), (reporter_headers, 403)):
+        assert client.get(path, headers=headers).status_code == expected
+        assert client.post(path, headers=headers, json=new_address).status_code == expected
+        assert client.patch(retire_path, headers=headers).status_code == expected
+    assert client.get(path, headers=admin_headers).json() == before
+
+    context["db"].add(
+        IncidentAsset(incident_id=incident_id, asset_id=asset_id, impact_type="Compromised")
+    )
+    context["db"].commit()
+    assignment = client.post(
+        "/assignments",
+        headers=admin_headers,
+        json={"incident_id": incident_id, "analyst_id": context["analyst"].user_id},
+    )
+    assert assignment.status_code == 201, assignment.text
+
+    assert client.get(path, headers=analyst_headers).status_code == 200
+    added = client.post(path, headers=analyst_headers, json=new_address)
+    assert added.status_code == 201, added.text
+    retired = client.patch(
+        f"{path}/{added.json()['address_id']}/retire", headers=analyst_headers
+    )
+    assert retired.status_code == 200
+    assert retired.json()["assigned_until"] is not None

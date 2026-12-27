@@ -195,6 +195,16 @@ export const api = {
     unlink: async (assetId, incidentId) => (
       await http.delete(`/assets/${assetId}/incidents/${incidentId}`)
     ).data,
+    networkAddresses: async (assetId) => (await http.get(`/assets/${assetId}/network-addresses`)).data,
+    addNetworkAddress: async (assetId, payload) => (await http.post(`/assets/${assetId}/network-addresses`, payload)).data,
+    retireNetworkAddress: async (assetId, addressId) => (await http.patch(`/assets/${assetId}/network-addresses/${addressId}/retire`)).data,
+  },
+  lookup: {
+    departments: async () => (await http.get('/departments')).data,
+    assetTypes: async () => (await http.get('/asset-types')).data,
+    expertise: async () => (await http.get('/expertise')).data,
+    assignmentRoles: async () => (await http.get('/assignment-roles')).data,
+    slaPolicies: async () => (await http.get('/sla-policies')).data,
   },
   threatActors: {
     list: async () => (await http.get('/threat-actors')).data,
@@ -227,6 +237,7 @@ export const api = {
   dbLab: {
     overview: async () => (await http.get('/db-lab/overview')).data,
     schema: async () => (await http.get('/db-lab/schema')).data,
+    normalization: async () => (await http.get('/db-lab/normalization')).data,
     presets: async () => (await http.get('/db-lab/playground/presets')).data,
     runPreset: async (presetId, includeExplain = true) => (
       await http.post('/db-lab/playground', { preset_id: presetId, include_explain: includeExplain })

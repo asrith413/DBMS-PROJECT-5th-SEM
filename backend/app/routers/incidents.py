@@ -30,6 +30,7 @@ from app.schemas.incidents import (
 )
 from app.services.audit_service import create_audit_log
 from app.services.incident_service import change_incident_status, serialize_incident
+from app.services.normalization_service import get_active_sla_policy_id
 from app.services.permission_service import require_incident_access
 from app.ml.classifier import predict_severity
 
@@ -82,15 +83,7 @@ def create_incident(
     )
     if severity is None:
         raise HTTPException(status_code=422, detail="Severity level does not exist.")
-    active_policy_id = db.scalar(
-        select(SlaPolicy.policy_id)
-        .where(
-            SlaPolicy.severity_id == payload.severity_id,
-            SlaPolicy.effective_until.is_(None),
-        )
-        .order_by(SlaPolicy.version.desc())
-        .limit(1)
-    )
+    active_policy_id = get_active_sla_policy_id(db, payload.severity_id)
     incident = Incident(
         title=payload.title.strip(),
         description=payload.description.strip(),
@@ -243,6 +236,7 @@ def update_incident(
     if payload.severity_id is not None and payload.severity_id != incident.severity_id:
         old_severity = incident.severity_id
         incident.severity_id = payload.severity_id
+        incident.sla_policy_id = get_active_sla_policy_id(db, payload.severity_id)
     else:
         old_severity = None
 

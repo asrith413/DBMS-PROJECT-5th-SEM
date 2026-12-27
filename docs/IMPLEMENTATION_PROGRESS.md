@@ -20,3 +20,4 @@
 | Phase 12 | Academic DBMS documentation | DONE | Architecture, stored procedures, backup, benchmark, final reports |
 | Phase 13 | Final validation & acceptance audit | DONE | Full pytest + PG integration + Vite build verified |
 | CI Fix | Diagnose & resolve GitHub Actions CI failure | DONE | Fixed empty-table trigger/RLS integration tests + separated CI stages (`83 passed`, `vite build` passed) |
+| Normalization | Complete 3NF/BCNF normalization (`0009`) | DONE | Removed 9 legacy columns, rebuilt views/triggers/functions, upgraded Lab & ER, `85 passed`, `vite build` passed |
