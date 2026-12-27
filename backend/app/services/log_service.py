@@ -2,18 +2,25 @@ import re
 from typing import Any
 from uuid import uuid4
 
+import bson
+from bson.errors import BSONError
 from pymongo.collection import Collection
 
 from app.schemas.security_logs import SecurityLogCreate
 
 
-def insert_security_log(
-    collection: Collection[dict[str, Any]], payload: SecurityLogCreate
-) -> dict[str, Any]:
-    document = payload.model_dump(mode="python")
-    document["log_id"] = str(uuid4())
-    collection.insert_one(document)
-    document.pop("_id", None)
+MAX_DOCUMENT_BYTES = 15 * 1024 * 1024  # MongoDB refuses documents over 16 MB
+
+
+def build_security_log(payload: SecurityLogCreate) -> dict[str, Any]:
+    """Return the document to store, or raise ValueError if MongoDB could never store it."""
+    document = {**payload.model_dump(mode="python"), "log_id": str(uuid4())}
+    try:
+        size = len(bson.encode(document))
+    except (BSONError, OverflowError) as error:
+        raise ValueError("The log contains a value that cannot be stored.") from error
+    if size > MAX_DOCUMENT_BYTES:
+        raise ValueError("The log is too large to store.")
     return document
 
 

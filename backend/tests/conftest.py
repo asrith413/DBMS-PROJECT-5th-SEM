@@ -7,6 +7,9 @@ os.environ.setdefault(
     "x7G!2pQ#9Lm$4Vz@8Nc%6Tk&3Hs*5Wr!1Yb#7Df@2Kq",
 )
 
+# The background worker would open the real databases from .env.
+os.environ["OUTBOX_POLL_SECONDS"] = "0"
+
 import mongomock
 import pytest
 from fastapi.testclient import TestClient

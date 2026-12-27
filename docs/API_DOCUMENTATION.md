@@ -160,14 +160,16 @@ Security-log documents live in MongoDB, but incident existence and access are ch
 
 | Method and path | Access | Input | Key results |
 |---|---|---|---|
-| `POST /security-logs` | `ADMIN` or assigned `ANALYST` | `incident_id`, `source`, `event_type`, optional IPs/timestamp, `severity`, `description`, optional `metadata` | `201`; severity is normalized to Low/Medium/High/Critical; `404` inaccessible incident; `409` terminal incident; or `422`. |
+| `POST /security-logs` | `ADMIN` or assigned `ANALYST` | `incident_id`, `source`, `event_type`, optional IPs/timestamp, `severity`, `description`, optional `metadata`; optional `Idempotency-Key` header (a UUID) | `201` stored, or `202` saved and waiting for MongoDB (see `delivery_status`); severity is normalized to Low/Medium/High/Critical; `404` inaccessible incident; `409` terminal incident; or `422`. |
 | `GET /security-logs` | `ADMIN`, or assigned `ANALYST` with `incident_id` | Optional `incident_id`, `source`, `severity`, `event_type`, `search`, `limit` (default 200, max 1000) | `200`; newest first. Reporter gets `403`; analyst without `incident_id` gets `422`; missing/inaccessible incident gets `404`. |
 | `GET /security-logs/incident/{incident_id}` | `ADMIN` or assigned `ANALYST` | Path ID | `200`; newest first; reporter gets `403`; missing/inaccessible incident gets `404`. |
 
 | `GET /security-logs/outbox` | `ADMIN` | Optional `limit` (default 50, max 200) | `200` recent `event_outbox` rows, newest first. |
-| `POST /security-logs/outbox/process` | `ADMIN` | None | `200` counts; retries events that are waiting for MongoDB. |
+| `POST /security-logs/outbox/process` | `ADMIN` | None | `200` counts; retries all undelivered events now, including `FAILED` ones. |
 
-If MongoDB is unavailable, `POST /security-logs` returns `503` but keeps the log in the outbox. Sending the same log again would create a duplicate.
+`POST /security-logs` commits the log to `event_outbox` in PostgreSQL first, then delivers it to MongoDB. If MongoDB is unavailable, the log is safe and the API delivers it in the background, normally within `OUTBOX_POLL_SECONDS` of MongoDB returning. An outage never uses up an event's retries; an event becomes `FAILED` only after MongoDB rejects it 5 times.
+
+Send the same `Idempotency-Key` when retrying a request, and the log is stored only once. Reusing a key for a different log returns `409`. The read routes return `503` while MongoDB is unavailable.
 
 `search` uses MongoDB's `$text` index, so it matches whole words rather than parts of words. The other string filters are case-insensitive exact matches.
 

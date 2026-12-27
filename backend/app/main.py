@@ -1,5 +1,10 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import ConnectionFailure
 
 from app.config import settings
 from app.database.mongodb import check_mongodb_connection
@@ -22,9 +27,18 @@ from app.routers import (
     threat_actors,
     users,
 )
+from app.services.outbox_worker import start_outbox_worker
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    stop_outbox_worker = start_outbox_worker(settings.outbox_poll_seconds)
+    yield
+    stop_outbox_worker()
 
 
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.app_name,
     version="1.0.0",
     description=(
@@ -40,6 +54,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(ConnectionFailure)
+async def mongodb_unavailable(_: Request, __: ConnectionFailure) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Security log storage is unavailable. Try again shortly."},
+    )
 
 
 @app.middleware("http")

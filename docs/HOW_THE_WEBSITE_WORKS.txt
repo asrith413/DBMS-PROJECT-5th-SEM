@@ -309,7 +309,12 @@ attackers cannot enumerate valid IDs.
 - MongoDB handles flexible JSON telemetry documents linked by incident_id with
   $jsonSchema validation and $text indexing.
 - Transactional Outbox (event_outbox) ensures reliable eventual consistency
-  between PostgreSQL and MongoDB without distributed two-phase commit (2PC).
+  between PostgreSQL and MongoDB without distributed two-phase commit (2PC):
+  1. A new security log is committed to event_outbox in PostgreSQL.
+  2. It is then delivered to MongoDB with an upsert on log_id, so delivering
+     it twice still stores it once.
+  3. If MongoDB is down, the user is told the log is saved, and a background
+     worker delivers it when MongoDB returns (it checks every 10 seconds).
 
 6.2. Dual-Layer Validation (Pydantic v2 + PostgreSQL DDL & Triggers)
 - API Layer (Pydantic v2): Strict field lengths, EmailStr, positive IDs,

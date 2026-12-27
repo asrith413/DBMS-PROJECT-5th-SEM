@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
@@ -41,3 +41,8 @@ class SecurityLogCreate(RequestModel):
 
 class SecurityLogRead(SecurityLogCreate):
     log_id: str
+
+
+class SecurityLogCreated(SecurityLogRead):
+    # "queued" means saved in PostgreSQL and waiting for MongoDB.
+    delivery_status: Literal["stored", "queued"]
