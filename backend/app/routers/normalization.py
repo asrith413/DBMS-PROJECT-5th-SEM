@@ -23,6 +23,7 @@ from app.models import (
     SlaPolicy,
 )
 from app.schemas.common import RequestModel
+from app.services.permission_service import require_asset_access
 
 
 router = APIRouter(tags=["Normalization & Lookup Entities"])
@@ -204,10 +205,11 @@ def list_sla_policies(_: CurrentUser, db: DatabaseSession) -> list[dict[str, Any
 
 @router.get("/assets/{asset_id}/network-addresses")
 def list_asset_network_addresses(
-    asset_id: int, _: AdminOrAnalyst, db: DatabaseSession
+    asset_id: int, current_user: AdminOrAnalyst, db: DatabaseSession
 ) -> list[dict[str, Any]]:
     if db.get(Asset, asset_id) is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    require_asset_access(db, asset_id, current_user)
     rows = db.scalars(
         select(AssetNetworkAddress)
         .where(AssetNetworkAddress.asset_id == asset_id)
@@ -231,11 +233,12 @@ def list_asset_network_addresses(
 def add_asset_network_address(
     asset_id: int,
     payload: NetworkAddressCreate,
-    _: AdminOrAnalyst,
+    current_user: AdminOrAnalyst,
     db: DatabaseSession,
 ) -> dict[str, Any]:
     if db.get(Asset, asset_id) is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    require_asset_access(db, asset_id, current_user)
     now = datetime.now(timezone.utc)
     if payload.is_primary:
         active_primaries = db.scalars(
@@ -274,8 +277,11 @@ def add_asset_network_address(
 
 @router.patch("/assets/{asset_id}/network-addresses/{address_id}/retire")
 def retire_asset_network_address(
-    asset_id: int, address_id: int, _: AdminOrAnalyst, db: DatabaseSession
+    asset_id: int, address_id: int, current_user: AdminOrAnalyst, db: DatabaseSession
 ) -> dict[str, Any]:
+    if db.get(Asset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    require_asset_access(db, asset_id, current_user)
     addr = db.get(AssetNetworkAddress, address_id)
     if addr is None or addr.asset_id != asset_id:
         raise HTTPException(status_code=404, detail="Network address not found.")

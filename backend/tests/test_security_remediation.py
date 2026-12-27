@@ -518,3 +518,42 @@ def test_refresh_token_rotation_and_logout_revocation(context):
         "/auth/refresh", json={"refresh_token": rotated["refresh_token"]}
     )
     assert after_logout_refresh.status_code == 401
+
+
+def test_network_addresses_require_access_to_the_asset(
+    context, admin_headers, analyst_headers, reporter_headers
+):
+    client = context["client"]
+    asset_id = context["asset"].asset_id
+    incident_id = context["incident"].incident_id
+    path = f"/assets/{asset_id}/network-addresses"
+    new_address = {"ip_address": "10.1.1.26", "interface_name": "eth1", "is_primary": True}
+    before = client.get(path, headers=admin_headers).json()
+    retire_path = f"{path}/{before[0]['address_id']}/retire"
+
+    # The analyst has no active assignment on an incident involving this asset.
+    for headers, expected in ((analyst_headers, 404), (reporter_headers, 403)):
+        assert client.get(path, headers=headers).status_code == expected
+        assert client.post(path, headers=headers, json=new_address).status_code == expected
+        assert client.patch(retire_path, headers=headers).status_code == expected
+    assert client.get(path, headers=admin_headers).json() == before
+
+    context["db"].add(
+        IncidentAsset(incident_id=incident_id, asset_id=asset_id, impact_type="Compromised")
+    )
+    context["db"].commit()
+    assignment = client.post(
+        "/assignments",
+        headers=admin_headers,
+        json={"incident_id": incident_id, "analyst_id": context["analyst"].user_id},
+    )
+    assert assignment.status_code == 201, assignment.text
+
+    assert client.get(path, headers=analyst_headers).status_code == 200
+    added = client.post(path, headers=analyst_headers, json=new_address)
+    assert added.status_code == 201, added.text
+    retired = client.patch(
+        f"{path}/{added.json()['address_id']}/retire", headers=analyst_headers
+    )
+    assert retired.status_code == 200
+    assert retired.json()["assigned_until"] is not None

@@ -209,7 +209,7 @@ PostgreSQL and MongoDB tests are skipped unless you point them at running server
 $env:TEST_POSTGRES_URL = "postgresql+psycopg://cims:cims_password@127.0.0.1:5432/cims"
 $env:TEST_MONGODB_URI = "mongodb://127.0.0.1:27017"
 Push-Location backend
-& ..\.venv\Scripts\python.exe -m pytest tests/test_postgres_integration.py tests/test_rls_enforcement.py
+& ..\.venv\Scripts\python.exe -m pytest tests/test_postgres_integration.py tests/test_normalization_regression.py tests/test_rls_enforcement.py
 Pop-Location
 ```
 

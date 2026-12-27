@@ -116,9 +116,9 @@ There is no single-item `GET` route for severity. SLA hours must be positive and
 | `PATCH /assets/{asset_id}` | `ADMIN` or relevant `ANALYST` | Optional asset fields | `200`; `404`; `409` duplicate IP. |
 | `POST /assets/{asset_id}/incidents/{incident_id}` | `ADMIN` or assigned `ANALYST` | `impact_type` | `201` association; `404` incident/asset; `409` duplicate link. |
 | `DELETE /assets/{asset_id}/incidents/{incident_id}` | `ADMIN` or assigned `ANALYST` | Path IDs | `200` message; `404` incident/link. |
-| `GET /assets/{asset_id}/network-addresses` | `ADMIN` or any profiled `ANALYST` | Path ID | `200` current and retired addresses; `404` asset. |
-| `POST /assets/{asset_id}/network-addresses` | `ADMIN` or any profiled `ANALYST` | `ip_address`, `interface_name`, `is_primary` | `201`; a new primary address retires the previous one; `404`; `409` address already active. |
-| `PATCH /assets/{asset_id}/network-addresses/{address_id}/retire` | `ADMIN` or any profiled `ANALYST` | Path IDs | `200`; the address is kept as history; `404`. |
+| `GET /assets/{asset_id}/network-addresses` | `ADMIN` or `ANALYST` with access to the asset | Path ID | `200` current and retired addresses; `404` asset. |
+| `POST /assets/{asset_id}/network-addresses` | `ADMIN` or `ANALYST` with access to the asset | `ip_address`, `interface_name`, `is_primary` | `201`; a new primary address retires the previous one; `404`; `409` address already active. |
+| `PATCH /assets/{asset_id}/network-addresses/{address_id}/retire` | `ADMIN` or `ANALYST` with access to the asset | Path IDs | `200`; the address is kept as history; `404`. |
 | `DELETE /assets/{asset_id}` | `ADMIN` | Path ID | `200` message; `404`; `409` linked history. |
 
 ## Assignment Routes
