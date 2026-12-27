@@ -49,7 +49,7 @@ FastAPI backend that orchestrates two complementary databases:
 
 1. PostgreSQL 16 (Port 5432, database: cims):
    The authoritative relational database storing 22 normalized (mostly BCNF)
-   tables (managed via Alembic migrations 20261122_0001 through 20261227_0010):
+   tables (managed via Alembic migrations 20261122_0001 through 20261227_0011):
    - Core & Lookup Entities: users, departments, analysts, expertise,
      analyst_expertise, incident_types, severity, sla_policies, assets,
      asset_types, asset_network_addresses, assignment_roles, threat_actors.
@@ -267,7 +267,8 @@ and High-Contrast Light Mode:
     Explorer, Normalization Lab (table-by-table FDs, candidate keys, closures,
     UNF->1NF->2NF->3NF->BCNF->4NF examples, anomalies, lossless join checks),
     SQL Playground, EXPLAIN ANALYZE Query Profiler, Transaction/Savepoint Sim,
-    Concurrency/Locking Lab, Integrity Constraint Lab, Security & RLS, Hybrid
+    Concurrency/Locking Lab (with an isolation-level comparison that shows
+    write skew), Integrity Constraint Lab, Security & RLS, Hybrid
     PostgreSQL+MongoDB Outbox Explorer, and Backup Manifests.
 
 

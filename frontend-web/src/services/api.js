@@ -244,6 +244,7 @@ export const api = {
     ).data,
     simulateTransaction: async () => (await http.post('/db-lab/simulate/transaction')).data,
     simulateConcurrency: async () => (await http.post('/db-lab/simulate/concurrency')).data,
+    simulateIsolation: async () => (await http.post('/db-lab/simulate/isolation')).data,
     simulateIntegrity: async (scenario) => (await http.post('/db-lab/simulate/integrity', { scenario })).data,
     hybrid: async () => (await http.get('/db-lab/hybrid')).data,
     backups: async () => (await http.get('/db-lab/backups')).data,

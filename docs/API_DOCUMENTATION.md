@@ -212,7 +212,7 @@ Queries run under a read-only database login with a 3-second timeout. That login
 
 ## Database Intelligence Lab Routes
 
-All `/db-lab` routes require `ADMIN`. The simulations roll back their changes.
+All `/db-lab` routes require `ADMIN`. The simulations never change operational data. All of them roll back except the isolation demonstration, which must commit, so it uses its own scratch table, `lab.on_call`.
 
 | Method and path | Input | Key results |
 |---|---|---|
@@ -223,6 +223,7 @@ All `/db-lab` routes require `ADMIN`. The simulations roll back their changes.
 | `POST /db-lab/playground` | `preset_id`, optional `include_explain` | Rows and the `EXPLAIN ANALYZE` plan; `404` unknown preset. |
 | `POST /db-lab/simulate/transaction` | None | Savepoint and rollback steps. |
 | `POST /db-lab/simulate/concurrency` | None | Two sessions competing for one row lock. |
+| `POST /db-lab/simulate/isolation` | None | The same write-skew schedule at three isolation levels, with each step, the final count, and whether the rule was broken; `409` another run is in progress; `503` migration `20261227_0011` is missing. |
 | `POST /db-lab/simulate/integrity` | `scenario` | The rule PostgreSQL applied and its error; `404` unknown scenario. |
 | `GET /db-lab/hybrid` | None | PostgreSQL and MongoDB counts, with recent outbox events. |
 | `GET /db-lab/backups` | None | Manifests of recent backups. |

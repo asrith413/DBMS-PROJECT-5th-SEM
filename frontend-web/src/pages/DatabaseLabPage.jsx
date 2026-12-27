@@ -20,6 +20,7 @@ import Button from '../components/common/Button'
 import PageHeader from '../components/common/PageHeader'
 import StatCard from '../components/common/StatCard'
 import { ErrorState, LoadingState } from '../components/common/States'
+import IsolationDemo from '../components/lab/IsolationDemo'
 import { api } from '../services/api'
 
 const LAB_TABS = [
@@ -506,26 +507,29 @@ export default function DatabaseLabPage() {
       )}
 
       {activeTab === 'concurrency' && (
-        <section className="panel p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="font-semibold text-white">Two-Session Row Locking &amp; Isolation Simulator</h2>
-              <p className="text-xs text-slate-400">Demonstrates PostgreSQL FOR UPDATE row locking across two independent database sessions.</p>
+        <div className="space-y-5">
+          <section className="panel p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold text-white">Two-Session Row Locking &amp; Isolation Simulator</h2>
+                <p className="text-xs text-slate-400">Demonstrates PostgreSQL FOR UPDATE row locking across two independent database sessions.</p>
+              </div>
+              <Button icon={Play} loading={busy} onClick={runConcurrency}>Simulate Concurrent Lock</Button>
             </div>
-            <Button icon={Play} loading={busy} onClick={runConcurrency}>Simulate Concurrent Lock</Button>
-          </div>
-          {concurrencySim && (
-            <div className="space-y-3">
-              <p className="rounded border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{concurrencySim.isolation_note}</p>
-              {concurrencySim.timeline.map((t, idx) => (
-                <div key={idx} className="rounded border border-slate-700 bg-navy-900 p-3 font-mono text-xs">
-                  <span className="font-bold text-cyan-300">[{t.session}]</span> {t.action}
-                  {t.error && <p className="mt-1 text-red-300">{t.error}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+            {concurrencySim && (
+              <div className="space-y-3">
+                <p className="rounded border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{concurrencySim.isolation_note}</p>
+                {concurrencySim.timeline.map((t, idx) => (
+                  <div key={idx} className="rounded border border-slate-700 bg-navy-900 p-3 font-mono text-xs">
+                    <span className="font-bold text-cyan-300">[{t.session}]</span> {t.action}
+                    {t.error && <p className="mt-1 text-red-300">{t.error}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <IsolationDemo />
+        </div>
       )}
 
       {activeTab === 'integrity' && (

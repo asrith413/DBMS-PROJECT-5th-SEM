@@ -13,6 +13,7 @@ from app.database.postgres import SessionLocal, set_rls_context
 from app.dependencies import AdminUser, DatabaseSession
 from app.models import EventOutbox, Incident
 from app.schemas.common import RequestModel
+from app.services.isolation_demo import DemoBusy, DemoUnavailable, run_isolation_demo
 from app.services.normalization_catalog import build_normalization_lab_payload
 
 
@@ -401,6 +402,33 @@ def lab_simulate_concurrency(admin: AdminUser) -> dict[str, Any]:
     return {
         "timeline": timeline,
         "isolation_note": "In PostgreSQL, READ UNCOMMITTED behaves as READ COMMITTED; dirty reads are impossible.",
+    }
+
+
+@router.post("/simulate/isolation")
+def lab_simulate_isolation(_: AdminUser, db: DatabaseSession) -> dict[str, Any]:
+    """Run the same write-skew schedule at each PostgreSQL isolation level."""
+    engine = db.get_bind()
+    if engine.dialect.name != "postgresql":
+        return {"levels": [], "note": "This demonstration needs PostgreSQL."}
+    try:
+        levels = run_isolation_demo(engine)
+    except DemoUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="The demo table is missing. Run scripts/init_db.py to apply migrations.",
+        ) from None
+    except DemoBusy:
+        raise HTTPException(
+            status_code=409, detail="Another isolation demo is running. Try again."
+        ) from None
+    return {
+        "levels": levels,
+        "note": (
+            "Only SERIALIZABLE keeps the rule. READ COMMITTED and REPEATABLE READ both allow "
+            "write skew, because the sessions update different rows. The application must "
+            "retry a transaction that fails with SQLSTATE 40001."
+        ),
     }
 
 

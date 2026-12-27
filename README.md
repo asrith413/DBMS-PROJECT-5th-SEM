@@ -2,7 +2,7 @@
 
 CIMS is a 5th-semester DBMS project built around a small security operations workflow. Reporters raise incidents, administrators assign them to analysts, analysts investigate and resolve them, and every step is audited. PostgreSQL holds the relational data and enforces many of the rules itself. MongoDB stores security-log documents. It is an academic project, not a production SOC platform.
 
-**At a glance:** 22 application tables, 11 views, 5 triggers, 12 stored functions, 10 migrations, 1 MongoDB collection, a FastAPI backend and a React frontend.
+**At a glance:** 22 application tables, 11 views, 5 triggers, 12 stored functions, 11 migrations, 1 MongoDB collection, a FastAPI backend and a React frontend.
 
 ## Quick Start
 
@@ -101,7 +101,7 @@ The frontend never connects to a database. FastAPI validates input, checks permi
 - **Accounts:** Argon2 password hashing, short-lived access tokens with rotating refresh tokens, logout, and login rate limiting.
 - **Reports:** dashboard, monthly trends and formula-safe CSV export.
 - **SQL console** (`/sql-console`, administrators only): read-only queries under a restricted database login.
-- **Database Intelligence Lab** (`/db-lab`, administrators only): ER diagram, normalization, query plans, transactions, locking, integrity and hybrid-storage demonstrations.
+- **Database Intelligence Lab** (`/db-lab`, administrators only): ER diagram, normalization, query plans, transactions, locking, isolation levels, integrity and hybrid-storage demonstrations.
 
 ## Database Design
 
@@ -113,7 +113,7 @@ The frontend never connects to a database. FastAPI validates input, checks permi
 | Assets and threats | `assets`, `asset_network_addresses`, `incident_assets`, `threat_actors`, `incident_threat_actors` |
 | Audit and synchronization | `audit_logs`, `audit_checkpoints`, `event_outbox` |
 
-Alembic adds its own `alembic_version` table, which is not counted. The reasoning behind the design is in [`docs/NORMALIZATION.md`](docs/NORMALIZATION.md), and the structures that deliberately keep some redundancy are listed in [`docs/NORMALIZATION_EXCEPTIONS.md`](docs/NORMALIZATION_EXCEPTIONS.md).
+Two tables are not counted: Alembic's own `alembic_version`, and `lab.on_call`, a scratch table for the isolation-level demonstration. The reasoning behind the design is in [`docs/NORMALIZATION.md`](docs/NORMALIZATION.md), and the structures that deliberately keep some redundancy are listed in [`docs/NORMALIZATION_EXCEPTIONS.md`](docs/NORMALIZATION_EXCEPTIONS.md).
 
 ### Migrations
 
@@ -129,6 +129,7 @@ Alembic adds its own `alembic_version` table, which is not counted. The reasonin
 | `20261206_0008` | Event outbox and trigram search indexes |
 | `20261206_0009` | Removal of 9 redundant columns, with views and functions rebuilt |
 | `20261227_0010` | Enforced row-level security and least-privilege logins |
+| `20261227_0011` | Scratch table for the isolation-level demonstration |
 
 Revision `0009` cannot be downgraded, because it drops columns. Restore a backup instead.
 
