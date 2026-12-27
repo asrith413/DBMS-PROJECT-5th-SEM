@@ -161,6 +161,7 @@ Settings are read from `.env`, which Git ignores.
 | `READONLY_DATABASE_URL` | Derived from `DATABASE_URL` | Read-only login used by the SQL console |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017` | Document-store connection |
 | `MONGODB_DATABASE` | `cims_logs` | Database containing `security_logs` |
+| `OUTBOX_POLL_SECONDS` | `10` | How often the API delivers security logs that are waiting for MongoDB; `0` turns it off |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access-token lifetime |
 | `CORS_ORIGINS` | `http://localhost:8501` | Origins allowed to call the API directly. The React development server uses a proxy, so it needs no entry. |
 | `ENVIRONMENT` | `development` | `production` rejects demo passwords, shared database logins, unauthenticated MongoDB and localhost CORS |
@@ -219,7 +220,7 @@ GitHub Actions runs both groups against PostgreSQL 16 and MongoDB 8.0 and builds
 ## Known Limitations
 
 - Row-level security covers `incidents` and the views built on it. Other tables rely on the API's checks.
-- The outbox is not fully transactional. A security log is written to MongoDB before PostgreSQL commits, and events queued while MongoDB is down wait until an administrator processes them.
+- PostgreSQL and MongoDB are eventually consistent. If MongoDB is down, new security logs are saved in PostgreSQL and appear in searches once it returns, but existing logs cannot be read until then.
 - Login rate limits and revoked tokens are held in memory, so a restart clears them and multiple API processes would not share them.
 - List endpoints return no total count, so the interface cannot show page numbers. Incident lists return at most 200 rows, and audit and security logs at most 1,000.
 - `alembic check` reports differences between the models and the migrated schema, mainly column defaults and indexes that exist only in the migrations.

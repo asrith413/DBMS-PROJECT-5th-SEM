@@ -221,7 +221,11 @@ export const api = {
   securityLogs: {
     list: async (params = {}) => (await http.get('/security-logs', { params: cleanParams(params) })).data,
     forIncident: async (incidentId) => (await http.get(`/security-logs/incident/${incidentId}`)).data,
-    create: async (payload) => (await http.post('/security-logs', payload)).data,
+    create: async (payload, idempotencyKey) => (
+      await http.post('/security-logs', payload, {
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+      })
+    ).data,
   },
   audit: {
     list: async (params = {}) => (await http.get('/audit', { params: cleanParams(params) })).data,

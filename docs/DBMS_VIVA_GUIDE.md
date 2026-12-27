@@ -1,4 +1,4 @@
-# CIMS 2.0 — Normalization Viva & Evaluation Guide (56 Q&A)
+# CIMS 2.0 — Normalization Viva & Evaluation Guide (60 Q&A)
 
 1. **Q: Why was normalization needed when CIMS already had primary keys?**
    **A:** Having a surrogate PK only avoids duplicate rows; it does not prevent transitive dependencies (e.g., `users.department_id -> users.department`) or repeating groups (`analysts.expertise`, `assets.ip_address`).
@@ -86,3 +86,12 @@ The Concurrency Lab (`/db-lab`, tab H) runs these cases live.
 54. **Q: How does `SERIALIZABLE` stop it?** — PostgreSQL uses Serializable Snapshot Isolation. It tracks read/write dependencies between transactions and aborts one with SQLSTATE `40001` when they could form a cycle. It does this without blocking, so the application must retry.
 55. **Q: Which level does CIMS use, and why?** — `READ COMMITTED`, the PostgreSQL default, with `SELECT ... FOR UPDATE` on the incident being changed and an advisory lock for the audit chain. The conflicts are on a known row, so explicit locks are enough and no retry logic is needed.
 56. **Q: Why does the demonstration use its own table?** — The anomaly only appears when transactions commit, so it cannot be rolled back. `lab.on_call` keeps it away from operational data.
+
+## Keeping PostgreSQL And MongoDB Consistent
+
+To show this live: run `docker compose stop mongodb`, add a security log, then run `docker compose start mongodb`. The log appears by itself.
+
+57. **Q: How do you keep the two databases consistent without a distributed transaction?** — With a transactional outbox. A security log is first committed to `event_outbox` in PostgreSQL, then delivered to MongoDB. The result is eventual consistency.
+58. **Q: Why not write to MongoDB first?** — If PostgreSQL then failed to commit, MongoDB would hold a log that PostgreSQL knows nothing about. Committing to one database first gives a single source of truth to recover from.
+59. **Q: A crash after delivery but before the event is marked `PROCESSED` causes a second delivery. Is that a problem?** — No. Delivery is at-least-once, and it is an upsert on the unique `log_id`, so the second one changes nothing.
+60. **Q: What if the user submits the same log twice because the response was lost?** — The page sends an `Idempotency-Key`. `event_outbox.idempotency_key` is `UNIQUE`, so the second request returns the first log instead of creating another.

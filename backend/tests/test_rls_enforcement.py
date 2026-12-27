@@ -13,6 +13,7 @@ from uuid import uuid4
 import mongomock
 import pytest
 from fastapi.testclient import TestClient
+from pymongo.errors import ServerSelectionTimeoutError
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ProgrammingError
@@ -31,7 +32,9 @@ from app.database.provision import provision_logins
 from app.database.seed import DEMO_PASSWORD, seed_relational_data
 from app.main import app
 from app.models import Incident, IncidentAssignment, IncidentStatus, User
+from app.services import outbox_worker
 from app.services.isolation_demo import DEMO_LOCK_KEY
+from app.services.outbox_service import process_pending_outbox_events
 from app.services.rate_limiter import reset_rate_limiter
 
 
@@ -277,6 +280,45 @@ def test_admin_lab_works_through_the_restricted_login(client):
             "/db-lab/simulate/integrity", headers=admin, json={"scenario": scenario}
         )
         assert response.json()["rejected"] is True, response.text
+
+
+def test_outbox_worker_delivers_through_the_restricted_login(client, pg, monkeypatch):
+    admin = login(client, "admin@cims.edu")
+    online = app.dependency_overrides[get_security_logs_collection]()
+
+    class Offline:
+        def update_one(self, *args, **kwargs):
+            raise ServerSelectionTimeoutError("connection refused")
+
+    app.dependency_overrides[get_security_logs_collection] = Offline
+    active = next(
+        i["incident_id"]
+        for i in client.get("/incidents", headers=admin).json()
+        if i["status"] not in ("Resolved", "Closed")
+    )
+    queued = client.post(
+        "/security-logs",
+        headers=admin,
+        json={
+            "incident_id": active,
+            "source": "Edge Firewall",
+            "event_type": "probe",
+            "severity": "Low",
+            "description": "Queued while MongoDB was offline.",
+        },
+    )
+    assert queued.status_code == 202, queued.text
+
+    # A row another worker is delivering is skipped, not waited for.
+    with pg["api"]() as other, pg["api"]() as db:
+        other.execute(text("SELECT 1 FROM event_outbox WHERE status = 'PENDING' FOR UPDATE"))
+        skipped = process_pending_outbox_events(db, online)
+        assert skipped == {"processed": 0, "retried": 0, "failed": 0}
+
+    monkeypatch.setattr(outbox_worker, "SessionLocal", pg["api"])
+    monkeypatch.setattr(outbox_worker, "get_security_logs_collection", lambda: online)
+    outbox_worker.deliver_waiting_events()
+    assert online.count_documents({"log_id": queued.json()["log_id"]}) == 1
 
 
 def test_isolation_demo_shows_write_skew_only_below_serializable(client, pg):

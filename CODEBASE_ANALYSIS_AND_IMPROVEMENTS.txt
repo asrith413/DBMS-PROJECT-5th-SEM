@@ -25,9 +25,9 @@ for the current state. Recommendations in Section 6 now stand as follows:
   6. MongoDB text index ................... DONE for search; source, severity and
                                             event_type still use regex filters
   7. Pagination totals .................... OPEN
-  8. Security logs in audit chain / outbox  PARTLY (event_outbox exists, but is
-                                            not fully transactional and is
-                                            processed by hand)
+  8. Security logs in audit chain / outbox  PARTLY (the outbox is transactional and
+                                            delivers automatically; adding a log
+                                            is not in the audit chain)
   9. Larger ML dataset & metrics .......... OPEN (32 rows)
  10. Frontend unit tests .................. OPEN
  11. Dockerfiles for backend & frontend ... OPEN

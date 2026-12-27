@@ -1,16 +1,21 @@
 from typing import Annotated, Any
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pymongo.collection import Collection
-from pymongo.errors import PyMongoError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.database.mongodb import get_security_logs_collection
 from app.dependencies import AdminOrAnalyst, AdminUser, CurrentUser, DatabaseSession
 from app.models import EventOutbox, Incident, Role
-from app.schemas.security_logs import SecurityLogCreate, SecurityLogRead
-from app.services.log_service import insert_security_log, search_security_logs
-from app.services.outbox_service import enqueue_outbox_event, process_pending_outbox_events
+from app.schemas.security_logs import SecurityLogCreate, SecurityLogCreated, SecurityLogRead
+from app.services.log_service import build_security_log, search_security_logs
+from app.services.outbox_service import (
+    deliver_outbox_event,
+    enqueue_outbox_event,
+    process_pending_outbox_events,
+)
 from app.services.permission_service import (
     load_incident_for_update,
     require_active_incident,
@@ -21,53 +26,68 @@ from app.services.permission_service import (
 
 router = APIRouter(prefix="/security-logs", tags=["Security Logs"])
 MongoCollection = Annotated[Collection[dict[str, Any]], Depends(get_security_logs_collection)]
+KEY_REUSED = "This Idempotency-Key was already used for a different log."
 
 
-@router.post("", response_model=SecurityLogRead, status_code=status.HTTP_201_CREATED)
+def _same_log(event: EventOutbox, payload: SecurityLogCreate) -> bool:
+    stored = SecurityLogCreate.model_validate(
+        {k: v for k, v in event.payload.items() if k in SecurityLogCreate.model_fields}
+    )
+    return all(getattr(stored, name) == getattr(payload, name) for name in payload.model_fields_set)
+
+
+@router.post(
+    "",
+    response_model=SecurityLogCreated,
+    status_code=status.HTTP_201_CREATED,
+    responses={202: {"model": SecurityLogCreated, "description": "Saved; waiting for MongoDB"}},
+)
 def create_security_log(
     payload: SecurityLogCreate,
     current_user: AdminOrAnalyst,
     db: DatabaseSession,
     collection: MongoCollection,
+    response: Response,
+    idempotency_key: Annotated[UUID | None, Header()] = None,
 ) -> dict[str, Any]:
+    """Commit the log to the PostgreSQL outbox, then deliver it to MongoDB."""
     incident = load_incident_for_update(db, payload.incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found.")
     require_assigned_analyst_or_admin(db, incident, current_user)
-    require_active_incident(incident)
-    try:
-        created = insert_security_log(collection, payload)
-        enqueue_outbox_event(
-            db,
-            aggregate_type="security_log",
-            aggregate_id=payload.incident_id,
-            event_type="SECURITY_LOG_CREATED",
-            payload={**created, "timestamp": created["timestamp"].isoformat()},
-            idempotency_key=created["log_id"],
-            status="PROCESSED",
-        )
-        db.commit()
-        return created
-    except PyMongoError as error:
-        from uuid import uuid4
 
-        log_id = str(uuid4())
-        doc = payload.model_dump(mode="python")
-        doc["log_id"] = log_id
-        enqueue_outbox_event(
-            db,
-            aggregate_type="security_log",
-            aggregate_id=payload.incident_id,
-            event_type="SECURITY_LOG_CREATED",
-            payload={**doc, "timestamp": doc["timestamp"].isoformat()},
-            idempotency_key=log_id,
-            status="PENDING",
+    event = None
+    if idempotency_key is not None:
+        event = db.scalar(
+            select(EventOutbox).where(EventOutbox.idempotency_key == str(idempotency_key))
         )
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"MongoDB temporarily unavailable; queued in transactional outbox ({type(error).__name__}).",
-        ) from None
+        if event is not None and not _same_log(event, payload):
+            raise HTTPException(status_code=409, detail=KEY_REUSED)
+    if event is None:
+        require_active_incident(incident)
+        try:
+            document = build_security_log(payload)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        try:
+            event = enqueue_outbox_event(
+                db,
+                aggregate_type="security_log",
+                aggregate_id=payload.incident_id,
+                event_type="SECURITY_LOG_CREATED",
+                payload={**document, "timestamp": document["timestamp"].isoformat()},
+                idempotency_key=str(idempotency_key) if idempotency_key else document["log_id"],
+            )
+        except IntegrityError:  # the same key was used at the same moment elsewhere
+            db.rollback()
+            raise HTTPException(status_code=409, detail=KEY_REUSED) from None
+    # From here on the log is safe, whatever happens to MongoDB.
+    db.commit()
+
+    delivered = event.status == "PROCESSED" or deliver_outbox_event(db, event, collection)
+    if not delivered:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return {**event.payload, "delivery_status": "stored" if delivered else "queued"}
 
 
 @router.get("/outbox")
@@ -102,7 +122,8 @@ def trigger_outbox_processing(
     db: DatabaseSession,
     collection: MongoCollection,
 ) -> dict[str, int]:
-    return process_pending_outbox_events(db, collection)
+    """Retry everything undelivered now, including events that had given up."""
+    return process_pending_outbox_events(db, collection, retry_all_now=True)
 
 
 @router.get("", response_model=list[SecurityLogRead])

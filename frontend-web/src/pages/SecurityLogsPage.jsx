@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, RadioTower } from 'lucide-react'
 
 import Button from '../components/common/Button'
@@ -35,6 +35,7 @@ export default function SecurityLogsPage() {
   const [logsError, setLogsError] = useState(null)
   const [logsRevision, setLogsRevision] = useState(0)
   const [createOpen, setCreateOpen] = useState(false)
+  const lastAttempt = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -127,9 +128,19 @@ export default function SecurityLogsPage() {
   }
 
   const createLog = async (payload) => {
+    // Sending the same log again reuses its key, so the server stores it only once.
+    const content = JSON.stringify(payload)
+    if (lastAttempt.current?.content !== content) {
+      lastAttempt.current = { content, key: globalThis.crypto?.randomUUID?.() }
+    }
     try {
-      await api.securityLogs.create(payload)
-      notify('Security log added to the incident.', 'success')
+      const created = await api.securityLogs.create(payload, lastAttempt.current.key)
+      lastAttempt.current = null
+      if (created.delivery_status === 'queued') {
+        notify('Log saved. It will appear here once log storage is back online, so there is no need to add it again.', 'info', 9000)
+      } else {
+        notify('Security log added to the incident.', 'success')
+      }
       setCreateOpen(false)
       setLogsRevision((value) => value + 1)
     } catch (error) {

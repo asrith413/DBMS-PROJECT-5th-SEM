@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     readonly_database_url: str | None = None
     mongodb_uri: str = "mongodb://127.0.0.1:27017"
     mongodb_database: str = "cims_logs"
+    outbox_poll_seconds: float = 10
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60

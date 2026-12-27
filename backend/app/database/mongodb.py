@@ -9,7 +9,12 @@ from app.config import settings
 
 @lru_cache
 def get_mongo_client() -> MongoClient[dict[str, Any]]:
-    return MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=2000)
+    return MongoClient(
+        settings.mongodb_uri,
+        serverSelectionTimeoutMS=2000,
+        connectTimeoutMS=2000,
+        socketTimeoutMS=10000,
+    )
 
 
 def get_security_logs_collection() -> Collection[dict[str, Any]]:
