@@ -31,3 +31,303 @@ Mass credential theft,Phishing campaign captured executive and administrator cre
 Destructive malware on servers,Wiper malware is deleting data across production servers,Malware,Critical
 Public data breach confirmed,Sensitive regulated records were published by an unauthorized actor,Unauthorized Access,Critical
 Critical application compromise,Injection flaw provides unrestricted production database access,SQL Injection,Critical
+Junk newsletter in inbox,A marketing newsletter I never signed up for arrived and I deleted it,Phishing,Low
+Spam filter caught fake invoice,The mail gateway held a fake invoice before it reached anyone,Phishing,Low
+Phishing drill reported correctly,A staff member reported the training email sent by our own security team,Phishing,Low
+Odd text message ignored,Someone got a text about a missed parcel and ignored it,Phishing,Low
+Old scam email found in junk folder,A lottery scam from last month was sitting in the junk folder unopened,Phishing,Low
+Fake survey link not opened,Received a survey invitation from an unknown sender and nobody opened the link,Phishing,Low
+Known sender flagged by mistake,A genuine supplier message was marked as phishing and turned out to be safe,Phishing,Low
+Blocked sender keeps trying,A sender on our block list tried again and the server refused the message,Phishing,Low
+Suspicious call hung up,A caller claimed to be from the bank and the employee hung up without sharing anything,Phishing,Low
+Duplicate report of blocked email,Second report of a message that was already blocked for everyone this morning,Phishing,Low
+Badly written job offer email,One student forwarded an obvious job scam to ask if it was real,Phishing,Low
+Link already taken down,The link in the reported email leads to a page that no longer exists,Phishing,Low
+Social media friend request,An unknown profile sent a friend request to one employee who declined it,Phishing,Low
+Calendar invite spam,A spam calendar invite appeared for one user and was removed,Phishing,Low
+Question about a strange email,User wants to know whether an email about a password expiry is genuine and has not replied,Phishing,Low
+Fake payroll email sent to finance,Ten people in finance got a payroll update email and two clicked the link but entered nothing,Phishing,Medium
+Lookalike domain registered,Someone registered a domain that differs from ours by one letter and is sending mail from it,Phishing,Medium
+Employee replied to scam email,A staff member replied to the attacker with their job title and phone extension,Phishing,Medium
+Spear phishing aimed at HR,Targeted messages naming real employees were sent to the HR team and are still arriving,Phishing,Medium
+Clicked link but closed the page,I clicked the link in a delivery email and closed the page when it asked me to sign in,Phishing,Medium
+QR code posters found on campus,Posters with a QR code leading to a fake sign in page were found in two buildings,Phishing,Medium
+Impersonation of the principal,An email pretending to be from the principal asked several lecturers to buy gift cards and none did,Phishing,Medium
+Attachment opened in protected view,User opened a suspicious attachment in protected view and macros stayed disabled,Phishing,Medium
+Voice phishing calls to help desk,Help desk received several calls from someone pretending to be staff and asking for a reset,Phishing,Medium
+Phishing campaign reaching many inboxes,The filter missed a campaign and about forty mailboxes received it with no reported victims,Phishing,Medium
+Fake login page copies our portal,A copy of our student portal is online and links to it are being shared,Phishing,Medium
+Supplier email looks compromised,A real supplier account is sending us links to a file sharing page that asks for credentials,Phishing,Medium
+Smishing wave against staff phones,Many employees received texts with a link to a fake parcel site and one opened it,Phishing,Medium
+Suspicious OAuth consent request,Three users were asked to approve an unknown app and it was refused by all of them,Phishing,Medium
+Gift card request answered,An assistant answered a gift card scam but stopped before buying anything,Phishing,Medium
+Password typed into fake portal,I entered my username and password on a page that looked like our portal,Phishing,High
+Mailbox used to send phishing,After a colleague fell for a scam their mailbox sent phishing to all their contacts,Phishing,High
+Forwarding rule created after phishing,Attacker signed in to a phished mailbox and set a rule that forwards mail outside,Phishing,High
+One time code shared with caller,Employee read their one time code to a caller and the account was accessed minutes later,Phishing,High
+Malware installed from phishing attachment,Opening the attachment installed a remote access tool on the user's laptop,Phishing,High
+Finance clerk paid a fake invoice,A clerk was tricked by a fake supplier email and paid one invoice of moderate value,Phishing,High
+Several students gave up passwords,Eight students submitted their credentials to a fake scholarship form,Phishing,High
+Malicious app given mailbox access,A user approved a malicious app that can now read their email and files,Phishing,High
+Payroll details changed by impostor,An impostor convinced HR to change the bank details of one employee,Phishing,High
+Compromised lecturer account,A lecturer's account was taken over through phishing and used to open shared exam files,Phishing,High
+Attacker replying inside real thread,A criminal is using a stolen mailbox to reply inside a genuine contract conversation,Phishing,High
+Session cookie stolen through proxy page,A phishing proxy captured a session and bypassed multi factor login for one user,Phishing,High
+VPN credentials phished,An employee's VPN credentials were phished and a connection from abroad followed,Phishing,High
+Personal data sent to scammer,An employee emailed identity documents of three applicants to a scammer,Phishing,High
+Manager account phished,A department manager's credentials were stolen and their documents were opened by the attacker,Phishing,High
+Large wire transfer sent to criminals,Finance wired a very large payment to criminals after a fake message from the director,Phishing,Critical
+Hundreds of accounts phished,More than three hundred accounts were taken over in one campaign and are being abused right now,Phishing,Critical
+Phished administrator led to full takeover,A system administrator was phished and the attacker now controls the identity platform,Phishing,Critical
+Phishing led to ransomware everywhere,A phishing email started ransomware that has locked computers in every department,Phishing,Critical
+Entire student database leaked after phishing,A phished registrar account was used to download the records of all students and post them online,Phishing,Critical
+Director mailbox stolen and leaked,The director's whole mailbox was stolen and confidential legal files are being published,Phishing,Critical
+Payment system taken over through phishing,Attackers used phished credentials to take over the payment system and redirect all salaries,Phishing,Critical
+Cloud tenant lost after phishing,The global administrator fell for a phishing page and we are locked out of our cloud tenant,Phishing,Critical
+Mass password theft across organisation,Most staff entered their passwords on a fake portal and attackers are signing in across all systems,Phishing,Critical
+Phished backup admin deleted backups,An attacker used the phished backup administrator account to delete all backups,Phishing,Critical
+Health records stolen by phishing,Medical records of thousands of patients were copied using phished clinic accounts,Phishing,Critical
+Executives compromised and funds stolen,Several executives were phished and company funds were moved to foreign accounts,Phishing,Critical
+Phishing gave access to exam servers,Attackers used stolen administrator credentials to wipe the exam servers during finals,Phishing,Critical
+Company wide mailbox compromise,Attackers have access to every mailbox in the organisation through a phished admin token,Phishing,Critical
+Customer payments redirected for days,Phished billing accounts let criminals redirect all customer payments for several days,Phishing,Critical
+Antivirus removed a test file,The scanner removed a harmless test file during a scheduled check,Malware,Low
+Infected USB never plugged in,A USB stick found in the car park was handed in and never plugged in,Malware,Low
+Download blocked by browser,The browser blocked a dangerous download before it was saved,Malware,Low
+False alarm on in house tool,Antivirus flagged our own build tool and the vendor confirmed it was a false positive,Malware,Low
+Old virus found in archive,A very old inactive virus was found inside an unused archive and deleted,Malware,Low
+Tracking cookies detected,A scan found tracking cookies on one computer and cleared them,Malware,Low
+Quarantined before running,Endpoint protection quarantined a suspicious installer before it could run,Malware,Low
+Antivirus definitions out of date,One laptop missed its antivirus update for two days and is now up to date,Malware,Low
+Popup claiming computer is infected,A website showed a fake virus warning and the user closed the browser,Malware,Low
+Unwanted toolbar refused,An installer offered an unwanted toolbar and the user declined it,Malware,Low
+Email attachment stripped,The mail server stripped an infected attachment and delivered the message without it,Malware,Low
+Lab sample detected as expected,The malware lab machine raised an alert for a sample used in class on the isolated network,Malware,Low
+Slow computer checked for viruses,User thought a slow computer had a virus and a full scan found nothing,Malware,Low
+Expired licence warning,The antivirus licence reminder was mistaken for malware,Malware,Low
+Blocked macro in old spreadsheet,A macro in an old spreadsheet was blocked by policy and nothing ran,Malware,Low
+Browser hijacker on one laptop,The home page and search engine on a laptop keep changing after a free program was installed,Malware,Medium
+Coin miner on a lab computer,A lab computer was running a coin miner and has been taken off the network,Malware,Medium
+Suspicious process using much CPU,An unknown process is using most of the CPU on one workstation and is being examined,Malware,Medium
+Infected USB plugged into one machine,A USB stick with a worm was plugged into one computer and the worm was contained there,Malware,Medium
+Unapproved remote tool installed,A user installed an unapproved remote control program that could be misused,Malware,Medium
+Same adware on several machines,Adware from the same installer has appeared on five office computers,Malware,Medium
+Malware cleaned but came back,A trojan downloader was removed from a computer and was detected again the next day,Malware,Medium
+Pirated software with a bad crack,A cracked program installed something unwanted on a student's computer,Malware,Medium
+Suspicious scheduled task,An unknown scheduled task tries to download a script every hour and the proxy blocks it,Malware,Medium
+Potential keylogger found,A program that behaves like a keylogger was found on a reception computer and isolated,Malware,Medium
+Outdated plugin exploited in test site,A test website was infected through an outdated plugin and has no real data,Malware,Medium
+Phone with a malicious app,An employee's phone had a malicious app and it was not connected to company mail,Malware,Medium
+Repeated detections on file share,Antivirus keeps detecting infected documents that one user saves on a shared folder,Malware,Medium
+Beacon attempts blocked by firewall,One endpoint repeatedly tried to reach a known bad address and the firewall blocked every attempt,Malware,Medium
+Unsigned driver loaded,A workstation loaded an unsigned driver and the source is still being investigated,Malware,Medium
+Remote access trojan active,An attacker is controlling an employee's computer through a remote access trojan,Malware,High
+Password stealer sent data out,A password stealer ran on a workstation and sent saved browser passwords to an outside server,Malware,High
+Ransomware on a single computer,One computer was encrypted by ransomware and its local files are lost,Malware,High
+Worm spreading in one department,A worm has infected twelve computers in the accounts department and is still spreading there,Malware,High
+Web server infected with backdoor,A backdoor script was found on our public web server and had been used,Malware,High
+Banking trojan on finance laptop,A banking trojan captured login details on a finance laptop,Malware,High
+Rootkit found on server,A rootkit is hiding on an application server and it cannot be trusted any more,Malware,High
+Spyware recorded the screen,Spyware recorded the screen and microphone of a manager for a week,Malware,High
+Botnet traffic from office computers,Several office computers are part of a botnet and sending spam to the internet,Malware,High
+Malware disabled antivirus,Malware turned off the antivirus on a server and created a new administrator account,Malware,High
+Infected update from vendor,A tampered software update installed malware on six computers,Malware,High
+Shared folder partly encrypted,Ransomware encrypted part of a department's shared folder before we stopped it,Malware,High
+Command and control confirmed,We confirmed that an infected server is receiving commands from an attacker,Malware,High
+Source code copied by malware,Malware on a developer's machine copied private source code to an outside site,Malware,High
+Point of sale terminal infected,A canteen payment terminal was infected with software that reads card numbers,Malware,High
+Every server encrypted,Ransomware has encrypted every server and the whole organisation cannot work,Malware,Critical
+Hospital systems offline from malware,Malware has taken patient systems offline and emergency services are affected,Malware,Critical
+Backups destroyed by ransomware,Ransomware destroyed the backups as well as production data and recovery is not possible yet,Malware,Critical
+Ransom demand with stolen data,Attackers encrypted our systems and threaten to publish all stolen customer data,Malware,Critical
+Malware spreading across all sites,Self spreading malware is moving through all sites and network shutdown has been ordered,Malware,Critical
+Wiper erased production databases,A wiper erased the production databases and all services are down,Malware,Critical
+Domain controllers infected,The domain controllers are infected and the attacker is pushing malware to all computers,Malware,Critical
+Industrial controllers sabotaged,Malware changed settings on plant controllers and production had to be stopped for safety,Malware,Critical
+Virtual machine hosts encrypted,The virtual machine hosts were encrypted and hundreds of virtual servers are gone,Malware,Critical
+Payment network infected,Malware on the payment network stole card data of tens of thousands of customers,Malware,Critical
+Total loss of file servers,All file servers are encrypted and no department can open its documents,Malware,Critical
+Supply chain malware on all endpoints,Our management software pushed malicious code to all endpoints and attackers control them,Malware,Critical
+Exams cancelled due to ransomware,The learning platform and exam system are encrypted and all exams were cancelled,Malware,Critical
+Email and phones down after attack,Malware has knocked out email and phones for the entire company,Malware,Critical
+Attackers wiping computers now,Computers in every building are being wiped at this moment and we cannot stop it,Malware,Critical
+Single ping sweep blocked,The firewall dropped a ping sweep from the internet and nothing answered,Network Intrusion,Low
+Routine internet scanning noise,Usual background scanning from the internet was seen and blocked at the edge,Network Intrusion,Low
+Unknown device was a new printer,An unknown device on the network turned out to be a new printer,Network Intrusion,Low
+Port scan from approved tester,The scan came from our own approved penetration tester,Network Intrusion,Low
+Intrusion alert caused by backup job,An intrusion alert was triggered by the nightly backup job and is harmless,Network Intrusion,Low
+One dropped connection to closed port,One connection attempt to a closed port was dropped,Network Intrusion,Low
+Guest tried blocked site,A visitor on guest wifi tried to open a blocked website,Network Intrusion,Low
+Expired firewall rule noticed,An expired rule with no traffic was noticed during a review and removed,Network Intrusion,Low
+Weak wifi signal reported as attack,A user reported an attack but the cause was a weak wifi signal,Network Intrusion,Low
+Sensor restarted,A network sensor restarted and sent a test alert,Network Intrusion,Low
+Blocked country traffic,Traffic from a blocked country was refused as the policy requires,Network Intrusion,Low
+Duplicate address on network,Two computers had the same address for a short time after a configuration mistake,Network Intrusion,Low
+Old signature triggered,An outdated detection rule fired on normal web traffic,Network Intrusion,Low
+Failed remote desktop probe,One remote desktop probe from outside was refused by the firewall,Network Intrusion,Low
+Personal router unplugged,A student plugged in a personal router and it was unplugged within minutes with no misuse,Network Intrusion,Low
+Rogue access point near library,An unauthorised wifi access point using our network name was found near the library,Network Intrusion,Medium
+Repeated scans of our web servers,The same address has scanned our web servers every night this week,Network Intrusion,Medium
+Unusual traffic at night,A workstation sends more traffic than usual at night and the reason is not known,Network Intrusion,Medium
+Remote desktop open to the internet,A server was found with remote desktop open to the internet and there are many failed logins,Network Intrusion,Medium
+DNS queries to odd domains,One computer is making many DNS queries to random looking domains,Network Intrusion,Medium
+ARP spoofing suspected in lab,Possible ARP spoofing was seen in a computer lab and one switch port was closed,Network Intrusion,Medium
+Brief denial of service,Our public site was slow for ten minutes because of a small flood of requests,Network Intrusion,Medium
+Unknown device on office network,An unknown laptop was connected to the office network for an hour and has not been identified,Network Intrusion,Medium
+VPN brute force attempts,Hundreds of password guesses were made against the VPN gateway and none succeeded,Network Intrusion,Medium
+Switch configuration changed,A switch configuration changed outside the maintenance window and nobody has explained it,Network Intrusion,Medium
+Firewall rule too open,A rule that allows any source to a test server was found and there are signs of probing,Network Intrusion,Medium
+Exploit attempt on mail server,An exploit for an old flaw was sent to our mail server which is already patched,Network Intrusion,Medium
+Suspicious tunnel traffic,Encrypted tunnel traffic to an unknown host was seen from one staff computer,Network Intrusion,Medium
+Peer to peer software in use,Peer to peer traffic from a dormitory is breaking policy and slowing the network,Network Intrusion,Medium
+Vulnerable camera probed,A network camera with a known weakness was probed from inside and has been disconnected,Network Intrusion,Medium
+Attacker inside the server network,An intruder got into the server network through an unpatched gateway and opened two servers,Network Intrusion,High
+Compromised VPN gateway,The VPN gateway was exploited and an attacker created their own account on it,Network Intrusion,High
+Data leaving a file server,Several gigabytes were sent from a file server to an unknown address overnight,Network Intrusion,High
+Web shell used to reach internal hosts,An attacker used a web shell to reach internal hosts from our public server,Network Intrusion,High
+Router taken over at branch,The router at one branch office was taken over and its traffic is being watched,Network Intrusion,High
+Pass the hash between servers,Stolen password hashes were used to move between three servers,Network Intrusion,High
+Traffic interception confirmed,An attacker intercepted traffic on one floor and captured several logins,Network Intrusion,High
+Long denial of service on website,A flood of traffic kept our public website offline for four hours,Network Intrusion,High
+Hidden tunnel from database host,A hidden tunnel from a database host to the internet was active for two days,Network Intrusion,High
+Unknown administrator on firewall,An unknown administrator logged in to a firewall and changed two rules,Network Intrusion,High
+Exploited mail server,Attackers exploited the mail server and can run commands on it,Network Intrusion,High
+Internal servers mapped by intruder,An intruder with a foothold on one server has mapped the internal network and tried other servers successfully,Network Intrusion,High
+Wireless network cracked,The staff wireless key was cracked and an outsider used internal services,Network Intrusion,High
+Cloud server breached,A cloud server was breached and used to attack other companies,Network Intrusion,High
+Development network breached,Attackers breached the development network and copied configuration files with passwords,Network Intrusion,High
+Whole network under attacker control,Attackers control the routers and firewalls and we have lost control of the whole network,Network Intrusion,Critical
+Core switches wiped,The core switches were wiped and all buildings are offline,Network Intrusion,Critical
+Massive denial of service on all services,A massive attack has taken all public services offline since yesterday,Network Intrusion,Critical
+Intruder in every segment,The intruder has reached every network segment including payments and backups,Network Intrusion,Critical
+Huge data theft over the network,Terabytes of confidential customer data were copied out by intruders over several weeks,Network Intrusion,Critical
+Emergency phone network down,An attack has shut down the emergency phone network,Network Intrusion,Critical
+State sponsored intrusion found,A long running intrusion reached the most sensitive research systems and is still active,Network Intrusion,Critical
+Data centre breached,Attackers breached the data centre network and are shutting down production systems,Network Intrusion,Critical
+Power control network accessed,Intruders accessed the network that controls power and could cut supply,Network Intrusion,Critical
+Internet routes hijacked,Our internet routes were hijacked and all customer traffic is passing through an attacker,Network Intrusion,Critical
+Firewalls disabled across organisation,All firewalls were disabled by an attacker and internal servers are open to the world,Network Intrusion,Critical
+All branches disconnected by attack,An attack on the central gateway disconnected every branch and work has stopped,Network Intrusion,Critical
+Production cluster seized,Attackers seized the production cluster and customers cannot use any service,Network Intrusion,Critical
+Classified project data stolen,Intruders stole classified project data from several servers and still have access,Network Intrusion,Critical
+Attack on identity and network core,Attackers hold the core network and the identity servers and are locking out administrators,Network Intrusion,Critical
+Quote in search box caused error,A user typed a quote in the search box and saw an ordinary error page,SQL Injection,Low
+Web firewall blocked one injection,The web firewall blocked a single injection attempt and the page was not reached,SQL Injection,Low
+Scanner finding was wrong,A scanner reported SQL injection on a page that has no database,SQL Injection,Low
+Injection text in contact form,Someone sent injection text through the contact form and it was stored safely as plain text,SQL Injection,Low
+Student tested on practice site,A student practised SQL injection on the training site made for that purpose,SQL Injection,Low
+Name with apostrophe rejected,A person named O'Brien could not submit a form because the apostrophe was rejected,SQL Injection,Low
+One odd parameter in web log,One request with an odd parameter appears in the web log and returned not found,SQL Injection,Low
+Automated bot tried old page,A bot tried an injection on a page we deleted years ago,SQL Injection,Low
+Parameterized query held,An injection attempt failed because the query uses parameters and no data was returned,SQL Injection,Low
+Penetration test request,The injection attempts in the log belong to the approved penetration test,SQL Injection,Low
+Blocked attempt on login page,One classic login bypass string was tried and rejected,SQL Injection,Low
+Test environment warning,The code review tool warned about string building in a test script that is never deployed,SQL Injection,Low
+Harmless syntax error,A report failed with a syntax error after an update and it was an ordinary bug,SQL Injection,Low
+Attempt stopped by input check,Input validation refused a strange value in the age field,SQL Injection,Low
+Old alert closed,An injection alert from last year was reviewed again and nothing had happened,SQL Injection,Low
+Automated injection tool detected,An automated injection tool sent thousands of requests to our site and got only errors,SQL Injection,Medium
+Flaw found in feedback page,A tester found that the feedback page is open to injection and there is no sign of misuse,SQL Injection,Medium
+Database errors visible to visitors,Visitors can see full database errors with table names on one page,SQL Injection,Medium
+Injection attempts from many addresses,Injection attempts are coming from many addresses and target the course search,SQL Injection,Medium
+Time delay payloads seen,Requests with time delay payloads were sent to the booking form and responses were a little slower,SQL Injection,Medium
+Vulnerable plugin on event site,The event site uses a plugin with a known injection flaw and an update is pending,SQL Injection,Medium
+Attacker learned database version,An error message revealed the database version and one table name to an attacker,SQL Injection,Medium
+Persistent probing of login form,The login form has been probed with injection strings for three days without success,SQL Injection,Medium
+Flaw in internal report page,An internal report page builds queries from user input and only staff can reach it,SQL Injection,Medium
+Suspicious long queries,Unusually long queries appeared in the database log and we are checking whether they came from the website,SQL Injection,Medium
+Partial success on test database,Injection worked on the staging site which contains only made up data,SQL Injection,Medium
+Search page returns too many rows,A changed parameter makes the search page return extra public products,SQL Injection,Medium
+Injection in mobile interface,The mobile interface accepts unchecked sort values and no attack has been seen,SQL Injection,Medium
+Blind injection suspected,The pattern of requests suggests blind injection but no data loss has been found,SQL Injection,Medium
+Outdated form reported by researcher,A researcher told us that an old form may be open to injection,SQL Injection,Medium
+Login bypassed with injection,An attacker signed in without a password by using injection on the login page,SQL Injection,High
+Email addresses taken from database,Injection was used to copy a few hundred email addresses from the newsletter table,SQL Injection,High
+Attacker read staff table,The attacker read the staff table including password hashes through the search page,SQL Injection,High
+Prices changed through injection,Someone changed product prices by injecting an update statement,SQL Injection,High
+Records deleted from one table,Injection deleted rows from the bookings table and they were restored from backup,SQL Injection,High
+Blind injection returned real data,Blind injection on the booking form slowly returned real customer names,SQL Injection,High
+New user added by injection,An attacker used injection to add a new user with editor rights,SQL Injection,High
+Grades edited through web form,Student grades of one class were edited through an injection flaw in a web form,SQL Injection,High
+Order history exposed,An injection flaw exposed the order history of some customers,SQL Injection,High
+Database user can write files,The attacker used injection to write a file on the web server,SQL Injection,High
+Password hashes dumped from forum,The forum's user table with password hashes was dumped by an attacker,SQL Injection,High
+Injection used in partner portal,A partner portal was exploited with injection and contracts of two partners were read,SQL Injection,High
+Stored injection ran in admin report,Injected text ran when an administrator opened a report and exposed their account,SQL Injection,High
+Library records accessed,The attacker accessed borrowing records of library members through injection,SQL Injection,High
+Internal notes stolen by injection,Internal support notes were stolen from one table through a union query,SQL Injection,High
+Full database dumped and sold,The full customer database was dumped through injection and is being sold online,SQL Injection,Critical
+Production tables dropped,An attacker dropped the production tables and the business has stopped,SQL Injection,Critical
+Card numbers stolen through injection,Injection exposed the stored card numbers of all customers,SQL Injection,Critical
+Attacker is database superuser,The attacker became database superuser through injection and runs commands on the server,SQL Injection,Critical
+All student records exposed,Injection exposed names addresses and identity numbers of every student,SQL Injection,Critical
+Injection led to full server control,Injection gave the attacker full control of the database server and the systems behind it,SQL Injection,Critical
+National identity data leaked,Millions of identity records were stolen through an injection flaw,SQL Injection,Critical
+Bank balances altered,Attackers altered account balances across the production banking database through injection,SQL Injection,Critical
+Database encrypted for ransom,The attacker used injection to encrypt the whole production database and demands payment,SQL Injection,Critical
+Medical database stolen,The complete medical database was copied by an attacker through the appointment page,SQL Injection,Critical
+Main application destroyed,All data of the main application was deleted by injection and backups are failing,SQL Injection,Critical
+Passwords of all users published,Clear text passwords of all users were extracted by injection and published,SQL Injection,Critical
+Every tenant's data accessible,One injection flaw gives access to the data of every customer in production and is being exploited,SQL Injection,Critical
+Payroll database extracted,The entire payroll database with bank details was extracted by an attacker,SQL Injection,Critical
+Attack continuing on live database,An attacker is extracting confidential data from the live database right now and we cannot block it,SQL Injection,Critical
+Forgot password three times,I forgot my password and locked my account after three tries,Unauthorized Access,Low
+Login from new phone confirmed,An alert for a login from a new phone was confirmed by the owner,Unauthorized Access,Low
+Door left open briefly,The server room door was open for a minute while a technician was inside,Unauthorized Access,Low
+Former intern login failed,A former intern's disabled account had one failed login,Unauthorized Access,Low
+Visitor without badge,A visitor walked without a badge and was escorted to reception,Unauthorized Access,Low
+Shared screen in meeting,An empty test folder was visible for a moment while someone shared their screen,Unauthorized Access,Low
+Wrong folder permission noticed,A user noticed they could see an empty folder and reported it,Unauthorized Access,Low
+Travel login explained,A login from another city was explained by a business trip,Unauthorized Access,Low
+Account locked by old phone,An old phone with a saved password kept locking the account,Unauthorized Access,Low
+Access request sent to wrong person,A request for access was sent to the wrong manager and was not approved,Unauthorized Access,Low
+Unused account found,An unused account with no permissions was found and disabled,Unauthorized Access,Low
+Failed badge scan,A badge failed to open a door because it had expired,Unauthorized Access,Low
+Login alert was the help desk,The sign in alert came from the help desk working on a ticket for the user,Unauthorized Access,Low
+Unlocked screen seen,A colleague left a screen unlocked for a few minutes and nobody touched it,Unauthorized Access,Low
+One wrong password on admin page,One wrong password was typed on the admin page by its own administrator,Unauthorized Access,Low
+Password shared between colleagues,Two colleagues share one password for a booking system,Unauthorized Access,Medium
+Login attempts at midnight,Many login attempts were made on one account at midnight and all failed,Unauthorized Access,Medium
+Employee opened file outside their role,An employee opened a planning file that is outside their role and said it was a mistake,Unauthorized Access,Medium
+Former employee account still active,The account of an employee who left last month is still active and shows no logins,Unauthorized Access,Medium
+Too many permissions for contractor,A contractor account has more permissions than needed and no misuse has been seen,Unauthorized Access,Medium
+Password spraying against staff,One common password was tried on two hundred staff accounts without success,Unauthorized Access,Medium
+Lost access card,A staff member lost an access card yesterday and it was used once on the main gate,Unauthorized Access,Medium
+Lost encrypted laptop,An encrypted laptop was lost on a train,Unauthorized Access,Medium
+Impossible travel alert,An account signed in from two countries within an hour and the owner has not been reached,Unauthorized Access,Medium
+Shared folder visible to all staff,A folder with internal drafts was visible to all staff for a week,Unauthorized Access,Medium
+Unknown person in office,An unknown person was seen in an office after hours and left when asked,Unauthorized Access,Medium
+Multi factor prompts not requested,A user received many approval prompts they did not request and refused them all,Unauthorized Access,Medium
+Service account used interactively,A service account was used for an interactive login and the reason is not clear,Unauthorized Access,Medium
+Default password on test device,A test device still uses its default password and may have been opened by someone,Unauthorized Access,Medium
+Student tried to open teacher area,A student tried several times to open the teacher area of the portal,Unauthorized Access,Medium
+Someone is using my account,Someone signed in to my account and sent messages that I did not write,Unauthorized Access,High
+Former employee downloaded files,A former employee signed in after leaving and downloaded project files,Unauthorized Access,High
+Colleague read confidential salaries,An employee used a colleague's password to read confidential salary files,Unauthorized Access,High
+Administrator account misused,An administrator account was used by an unknown person to create two new accounts,Unauthorized Access,High
+Stolen laptop without encryption,A stolen laptop without encryption held contact details of clients,Unauthorized Access,High
+Intruder in server room,An unknown person entered the server room and connected a device,Unauthorized Access,High
+Cloud storage opened by outsider,An outsider opened a private storage folder and copied contracts,Unauthorized Access,High
+API key abused,A leaked API key was used by someone outside to read customer orders,Unauthorized Access,High
+Accounts taken over with reused passwords,Attackers used passwords from another breach to take over fifteen accounts,Unauthorized Access,High
+Privileges raised on a server,A normal user gained administrator rights on one server,Unauthorized Access,High
+Exam paper opened before the test,A student got into a teacher's account and copied the exam paper,Unauthorized Access,High
+Support tool used to view customers,A support agent looked up private details of customers without a reason,Unauthorized Access,High
+Remote access by unknown person,An unknown person used remote access to work on an accountant's computer,Unauthorized Access,High
+Grades changed without permission,Someone changed the grades of several students using a lecturer's account,Unauthorized Access,High
+Approved prompt by mistake,A user approved a login prompt by mistake and the attacker opened their mail and files,Unauthorized Access,High
+All administrator accounts taken,Attackers took all administrator accounts and changed the passwords,Unauthorized Access,Critical
+Complete customer data exposed,A storage bucket with the data of all customers was public and has been downloaded by strangers,Unauthorized Access,Critical
+Insider copied entire database,An insider copied the entire customer database and gave it to a competitor,Unauthorized Access,Critical
+Attacker has root on production,An attacker has root access on all production servers,Unauthorized Access,Critical
+Master encryption keys stolen,The master encryption keys were stolen and all protected data must be considered exposed,Unauthorized Access,Critical
+Payment platform opened by criminals,Criminals entered the payment platform and moved a large amount of money,Unauthorized Access,Critical
+Identity system compromised,The identity system was compromised and attackers can sign in as anyone,Unauthorized Access,Critical
+Leak of citizen records,Confidential records of thousands of citizens were accessed and published,Unauthorized Access,Critical
+Admin locked everyone out,A dismissed administrator locked everyone out and deleted production systems,Unauthorized Access,Critical
+Attackers inside hospital records,Attackers have full access to all patient records and are changing them,Unauthorized Access,Critical
+Cloud root account hijacked,The cloud root account was hijacked and all production resources are being deleted,Unauthorized Access,Critical
+Signing keys stolen,The keys used to sign our software were stolen and used to release malicious versions to customers,Unauthorized Access,Critical
+Bank transfers by intruder,An intruder approved large bank transfers using the finance director's account,Unauthorized Access,Critical
+Backdoor accounts across all systems,Hidden administrator accounts were found on every system and are in use by an attacker,Unauthorized Access,Critical
+Exam and grade system fully controlled,Attackers fully control the exam and grade systems of the whole university and records are being altered,Unauthorized Access,Critical

@@ -1,4 +1,4 @@
-# CIMS 2.0 — Normalization Viva & Evaluation Guide (60 Q&A)
+# CIMS 2.0 — Normalization Viva & Evaluation Guide (66 Q&A)
 
 1. **Q: Why was normalization needed when CIMS already had primary keys?**
    **A:** Having a surrogate PK only avoids duplicate rows; it does not prevent transitive dependencies (e.g., `users.department_id -> users.department`) or repeating groups (`analysts.expertise`, `assets.ip_address`).
@@ -95,3 +95,15 @@ To show this live: run `docker compose stop mongodb`, add a security log, then r
 58. **Q: Why not write to MongoDB first?** — If PostgreSQL then failed to commit, MongoDB would hold a log that PostgreSQL knows nothing about. Committing to one database first gives a single source of truth to recover from.
 59. **Q: A crash after delivery but before the event is marked `PROCESSED` causes a second delivery. Is that a problem?** — No. Delivery is at-least-once, and it is an upsert on the unique `log_id`, so the second one changes nothing.
 60. **Q: What if the user submits the same log twice because the response was lost?** — The page sends an `Idempotency-Key`. `event_outbox.idempotency_key` is `UNIQUE`, so the second request returns the first log instead of creating another.
+
+## Severity Suggestion Model
+
+61. **Q: Where does the project use machine learning?** — To suggest a severity on the incident form. TF-IDF turns the text into word scores and logistic regression picks a level. Similar incidents reuses TF-IDF, but only to compare text. The analyst ranking is a fixed weighted formula, not machine learning.
+62. **Q: How accurate is it?** — 71% on held-out examples, where guessing scores 25%, and 96% within one level. The 332 training incidents are made up, so accuracy on real incidents would probably be lower. That is why it only advises.
+63. **Q: Why not report accuracy on the training data?** — A model can memorise its training data. The earlier version scored 100% on its own 32 examples but about 25% on unseen ones, which is no better than guessing.
+
+## Similar Incidents
+
+64. **Q: How are similar incidents found?** — TF-IDF turns each incident's text into a vector, and cosine similarity measures the angle between two vectors. Incidents above a cutoff of 0.25 are listed, with the words they share.
+65. **Q: Could it reveal an incident the user may not open?** — No. The query only selects incidents that the user may open, and row-level security in PostgreSQL applies the same rule again. The comparison never sees any others.
+66. **Q: How would this scale to a million incidents?** — Comparing everything on each request would be too slow. I would store one vector per incident with the `pgvector` extension and use an index such as HNSW to find the nearest ones in SQL.

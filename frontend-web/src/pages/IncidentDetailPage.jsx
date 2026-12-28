@@ -20,6 +20,7 @@ import IncidentEvidence from '../components/incidents/IncidentEvidence'
 import IncidentOverview from '../components/incidents/IncidentOverview'
 import { AuditPanel, SecurityLogsPanel } from '../components/incidents/IncidentRecords'
 import IncidentResponse from '../components/incidents/IncidentResponse'
+import SimilarIncidents from '../components/incidents/SimilarIncidents'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { api } from '../services/api'
@@ -413,6 +414,8 @@ export default function IncidentDetailPage() {
             onRetryResources={retryResources}
           />
         )}
+
+        {activeTab === 'overview' && <SimilarIncidents incidentId={incidentId} revision={reload} />}
 
         {activeTab === 'response' && (
           <IncidentResponse

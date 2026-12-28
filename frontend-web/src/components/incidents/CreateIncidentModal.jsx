@@ -276,6 +276,12 @@ export default function CreateIncidentModal({ open, onClose, onCreated }) {
                       <span className="text-xs text-slate-500">Model confidence</span>
                       <span className="font-mono text-xs text-slate-300">{formatPercent(currentSuggestion.confidence)}</span>
                     </div>
+                    {currentSuggestion.low_confidence && (
+                      <p className="mt-3 flex gap-2 text-xs leading-5 text-amber-300">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        The model is unsure about this one, so treat it as a guess. Adding detail about the impact may help.
+                      </p>
+                    )}
                     <p className="mt-3 border-t border-slate-700/60 pt-3 text-[11px] leading-5 text-slate-500">
                       {currentSuggestion.disclaimer}
                     </p>

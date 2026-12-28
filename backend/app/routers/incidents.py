@@ -27,12 +27,14 @@ from app.schemas.incidents import (
     IncidentUpdate,
     SeveritySuggestionRequest,
     SeveritySuggestionResponse,
+    SimilarIncident,
 )
 from app.services.audit_service import create_audit_log
 from app.services.incident_service import change_incident_status, serialize_incident
 from app.services.normalization_service import get_active_sla_policy_id
 from app.services.permission_service import require_incident_access
-from app.ml.classifier import predict_severity
+from app.services.similarity_service import find_similar_incidents
+from app.ml.classifier import LOW_CONFIDENCE, predict_severity
 
 
 router = APIRouter(prefix="/incidents", tags=["Incidents"])
@@ -171,8 +173,9 @@ def suggest_severity(
     return SeveritySuggestionResponse(
         suggested_severity=prediction,
         confidence=confidence,
+        low_confidence=confidence < LOW_CONFIDENCE,
         disclaimer=(
-            "Academic prototype trained on small sample data. The reporter must review "
+            "Academic prototype trained on made-up sample incidents. The reporter must review "
             "and manually select the final severity."
         ),
     )
@@ -189,6 +192,19 @@ def get_incident(
         include_details=True,
         include_sensitive_details=current_user.role != Role.REPORTER,
     )
+
+
+@router.get("/{incident_id}/similar", response_model=list[SimilarIncident])
+def get_similar_incidents(
+    incident_id: int,
+    current_user: CurrentUser,
+    db: DatabaseSession,
+    limit: int = Query(default=5, ge=1, le=20),
+) -> list[dict]:
+    """Rank the incidents that this user may open by how closely their text matches."""
+    incident = load_incident(db, incident_id)
+    require_incident_access(db, incident, current_user)
+    return find_similar_incidents(db, incident, current_user, limit=limit)
 
 
 @router.patch("/{incident_id}", response_model=IncidentRead)

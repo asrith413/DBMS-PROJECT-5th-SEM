@@ -35,6 +35,7 @@ from app.models import Incident, IncidentAssignment, IncidentStatus, User
 from app.services import outbox_worker
 from app.services.isolation_demo import DEMO_LOCK_KEY
 from app.services.outbox_service import process_pending_outbox_events
+from app.services.permission_service import visible_incidents
 from app.services.rate_limiter import reset_rate_limiter
 
 
@@ -186,6 +187,24 @@ def test_unfiltered_sql_returns_only_rows_the_user_may_see(pg, source):
 
     with pg["single"]() as db:  # same pooled connection, new session
         assert raw_incident_ids(db, source) == set()
+
+
+@pytest.mark.parametrize("email", ["admin@cims.edu", "maya.analyst@cims.edu", "reporter@cims.edu"])
+def test_similar_incidents_match_the_row_level_security_policy(client, pg, email):
+    headers = login(client, email)
+    with pg["api"]() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        set_rls_context(db, role=user.role.value, user_id=user.user_id)
+        allowed = set(raw_incident_ids(db))
+    with pg["api"]() as db:
+        # As an administrator the policy hides nothing, so only the filter is at work.
+        set_rls_context(db, role="ADMIN", user_id=0)
+        assert set(db.scalars(select(Incident.incident_id).where(visible_incidents(user)))) == allowed
+    assert allowed
+    for incident_id in allowed:
+        response = client.get(f"/incidents/{incident_id}/similar?limit=20", headers=headers)
+        assert response.status_code == 200, response.text
+        assert {item["incident_id"] for item in response.json()} <= allowed - {incident_id}
 
 
 def test_reporter_cannot_write_incidents_as_someone_else(pg):
