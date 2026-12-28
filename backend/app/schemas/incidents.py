@@ -68,6 +68,18 @@ class IncidentDetail(IncidentRead):
     threat_actors: list[IncidentThreatActorRead] = Field(default_factory=list)
 
 
+class SimilarIncident(BaseModel):
+    incident_id: int
+    title: str
+    status: IncidentStatus
+    severity: str
+    incident_type: str
+    similarity: float
+    shared_words: list[str]
+    resolution_hours: float | None
+    last_action: str | None
+
+
 class SeveritySuggestionRequest(RequestModel):
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=5, max_length=10000)
@@ -77,4 +89,5 @@ class SeveritySuggestionRequest(RequestModel):
 class SeveritySuggestionResponse(BaseModel):
     suggested_severity: str
     confidence: float
+    low_confidence: bool
     disclaimer: str

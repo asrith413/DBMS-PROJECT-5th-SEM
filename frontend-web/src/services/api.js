@@ -138,6 +138,7 @@ export const api = {
   incidents: {
     list: async (params = {}) => (await http.get('/incidents', { params: cleanParams(params) })).data,
     get: async (id) => (await http.get(`/incidents/${id}`)).data,
+    similar: async (id) => (await http.get(`/incidents/${id}/similar`)).data,
     create: async (payload) => (await http.post('/incidents', payload)).data,
     update: async (id, payload) => (await http.patch(`/incidents/${id}`, payload)).data,
     remove: async (id) => (await http.delete(`/incidents/${id}`)).data,

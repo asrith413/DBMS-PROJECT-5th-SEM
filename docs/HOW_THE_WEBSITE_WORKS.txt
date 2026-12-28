@@ -339,8 +339,14 @@ attackers cannot enumerate valid IDs.
 
 6.4. Machine Learning Severity Advisory
 - Local scikit-learn pipeline (TfidfVectorizer + LogisticRegression) trained on
-  backend/app/ml/training_data.csv and cached in severity_model.joblib.
+  backend/app/ml/training_data.csv (332 made-up incidents) and cached in
+  severity_model.joblib. It is retrained when the data or model code changes.
+- Picks the right level for 71% of held-out examples (guessing: 25%). The form
+  warns when confidence is below 40%. Details: docs/ML_SEVERITY_MODEL.md.
 - Advisory only: the human reporter selects the final severity.
+- Similar incidents: the Overview tab lists past incidents with similar wording
+  (TF-IDF and cosine similarity), limited to those the user may open.
+  Details: docs/SIMILAR_INCIDENTS.md.
 
 6.5. Cryptographic SHA-256 Audit Hash Chain & HMAC Checkpoints
 - Serialized via PostgreSQL transactional advisory lock:

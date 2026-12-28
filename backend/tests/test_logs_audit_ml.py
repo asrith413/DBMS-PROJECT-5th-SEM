@@ -2,7 +2,8 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from app.ml.classifier import train_model
+from app.ml import classifier
+from app.ml.classifier import evaluate_model, load_training_data, train_model
 from app.models import AuditLog
 from app.services.audit_service import (
     GENESIS_HASH,
@@ -90,3 +91,44 @@ def test_severity_suggestion_api_is_advisory(context, reporter_headers):
     assert response.status_code == 200, response.text
     assert response.json()["suggested_severity"] in {"Low", "Medium", "High", "Critical"}
     assert "Academic prototype" in response.json()["disclaimer"]
+    assert response.json()["low_confidence"] is False
+
+
+def test_vague_report_is_marked_low_confidence(context, reporter_headers):
+    response = context["client"].post(
+        "/incidents/suggest-severity",
+        headers=reporter_headers,
+        json={"title": "Strange thing", "description": "Hmm, please look", "incident_type": "Other"},
+    )
+    assert response.json()["low_confidence"] is True
+
+
+def test_training_data_is_balanced_and_has_no_duplicates():
+    texts, labels = load_training_data()
+    assert len(texts) >= 300
+    assert len({text.lower() for text in texts}) == len(texts)
+    assert max(map(labels.count, set(labels))) == min(map(labels.count, set(labels)))
+
+
+def test_severity_model_beats_guessing_on_held_out_examples():
+    result = evaluate_model(repeats=1)
+    assert result["accuracy"] >= 0.6  # guessing scores 0.25
+    assert result["within_one_level"] >= 0.9
+
+
+def test_saved_model_is_retrained_when_the_data_changes(tmp_path, monkeypatch):
+    dataset = tmp_path / "data.csv"
+    dataset.write_bytes(classifier.DATASET_PATH.read_bytes())
+    monkeypatch.setattr(classifier, "DATASET_PATH", dataset)
+    monkeypatch.setattr(classifier, "MODEL_PATH", tmp_path / "model.joblib")
+    load = classifier.load_model.__wrapped__  # skip the in-memory cache
+
+    load()
+    trained = []
+    monkeypatch.setattr(classifier, "train_model", lambda path: trained.append(1))
+    load()
+    assert trained == []
+    with dataset.open("a", encoding="utf-8") as file:
+        file.write("Extra example,One more row,Malware,Low\n")
+    load()
+    assert trained == [1]

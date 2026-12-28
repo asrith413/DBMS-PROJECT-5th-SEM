@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlalchemy import exists, select
+from sqlalchemy import ColumnElement, exists, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -47,6 +47,22 @@ def can_view_incident(db: Session, incident: Incident, user: User) -> bool:
     if incident.status in (IncidentStatus.RESOLVED, IncidentStatus.CLOSED):
         return analyst_has_historical_assignment(db, incident.incident_id, user.user_id)
     return analyst_is_assigned(db, incident.incident_id, user.user_id)
+
+
+def visible_incidents(user: User) -> ColumnElement[bool]:
+    """can_view_incident as a WHERE condition. Matches the p_incidents_rbac policy."""
+    if user.role == Role.ADMIN:
+        return true()
+    if user.role == Role.REPORTER:
+        return Incident.reported_by == user.user_id
+    return exists().where(
+        IncidentAssignment.incident_id == Incident.incident_id,
+        IncidentAssignment.analyst_id == user.user_id,
+        or_(
+            IncidentAssignment.ended_at.is_(None),
+            Incident.status.in_([IncidentStatus.RESOLVED, IncidentStatus.CLOSED]),
+        ),
+    )
 
 
 def require_incident_access(db: Session, incident: Incident, user: User) -> None:

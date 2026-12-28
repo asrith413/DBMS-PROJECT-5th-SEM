@@ -103,6 +103,7 @@ frontend-web/
 │   │   │   ├── IncidentEvidence.jsx     # Asset and threat-actor linking controls
 │   │   │   ├── IncidentOverview.jsx     # Metadata, editable title/description, status progression
 │   │   │   ├── IncidentQueue.jsx        # Filterable, sortable incident table
+│   │   │   ├── SimilarIncidents.jsx     # Past incidents with similar wording
 │   │   │   ├── IncidentRecords.jsx      # Tab panels for embedded security logs & audit records
 │   │   │   └── IncidentResponse.jsx     # Analyst assignments & investigation actions
 │   │   ├── security/

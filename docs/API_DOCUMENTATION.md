@@ -78,8 +78,9 @@ Incident responses include reporter, type, severity, and a computed SLA object w
 |---|---|---|---|
 | `POST /incidents` | `ADMIN` or `REPORTER` | `title`, `description`, `type_id`, `severity_id` | `201`; reporter is always the current user and status is `Open`; `403` analyst; `422` missing type/severity or invalid body. |
 | `GET /incidents` | Authenticated, role-scoped | Optional `status`, `severity_id`, `type_id`, `search`, `offset` (default 0), `limit` (default 100, max 200) | `200`; newest first. Search covers title and description with escaped wildcard characters. |
-| `POST /incidents/suggest-severity` | Authenticated | `title`, `description`, `incident_type` | `200` suggestion, confidence, and academic-prototype disclaimer; no incident is changed. |
+| `POST /incidents/suggest-severity` | Authenticated | `title`, `description`, `incident_type` | `200` suggestion, `confidence`, `low_confidence` (true below 0.4), and academic-prototype disclaimer; no incident is changed. |
 | `GET /incidents/{incident_id}` | Incident visibility | Path ID | `200` detailed incident; `404` missing or inaccessible. |
+| `GET /incidents/{incident_id}/similar` | Incident visibility | Optional `limit` (default 5, max 20) | `200` incidents the caller may open, closest wording first, with `similarity`, `shared_words`, `resolution_hours` and `last_action` (always null for reporters); `404` missing or inaccessible. |
 | `PATCH /incidents/{incident_id}` | `ADMIN` or assigned `ANALYST` | One or more of `title`, `description`, `type_id`, `severity_id`, `status` | `200`; analysts may submit only `status`; resolved incidents may only close and closed incidents reject writes; `403`, `404`, `409`, or `422`. |
 | `DELETE /incidents/{incident_id}` | `ADMIN` | Path ID | `200` message; `403`, `404`, or `409` when audit/related history prevents deletion. Incident creation normally creates audit history immediately. |
 

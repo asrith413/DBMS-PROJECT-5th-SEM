@@ -87,7 +87,7 @@ The frontend never connects to a database. FastAPI validates input, checks permi
 | Relational persistence | PostgreSQL 16, SQLAlchemy 2, Alembic, psycopg 3 |
 | Document persistence | MongoDB 8.0, PyMongo |
 | Authentication | PyJWT, OAuth2 password flow, pwdlib/Argon2 |
-| ML advisory | scikit-learn (TF-IDF and logistic regression) |
+| ML advisory | scikit-learn: severity suggestion (TF-IDF and logistic regression) and [similar incidents](docs/SIMILAR_INCIDENTS.md) (TF-IDF and cosine similarity) |
 | Tests | pytest, SQLite and mongomock doubles, live PostgreSQL/MongoDB tests, Playwright |
 
 `frontend/` holds the original Streamlit interface. It is kept for reference, and the React app replaces it.
@@ -228,7 +228,8 @@ GitHub Actions runs both groups against PostgreSQL 16 and MongoDB 8.0 and builds
 - The local MongoDB has no authentication, although its port is loopback-only.
 - Security logs are entered through the API or seed script. There is no live SIEM feed.
 - SLA state is calculated when read, and nothing sends alerts.
-- The severity model is trained on 32 examples, so its suggestions are illustrative only.
+- Similar incidents are matched on wording, not meaning, and the match quality has not been measured.
+- The severity model is trained on 332 made-up incidents. It picks the right level for 71% of held-out examples, but expect less on real incidents. See [ML_SEVERITY_MODEL.md](docs/ML_SEVERITY_MODEL.md).
 
 ## Directory Map
 
