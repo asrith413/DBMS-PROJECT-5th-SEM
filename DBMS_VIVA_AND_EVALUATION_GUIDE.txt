@@ -77,7 +77,7 @@ maps to every major DBMS unit:
 Q1: Walk me through your ER diagram. How many tables do you have and why?
 Answer:
 We have 22 relational tables (20 in BCNF) in PostgreSQL 16 (migration
-`20261227_0011`) and 1 document collection (`security_logs`) in MongoDB 8.0:
+`20261229_0012`) and 1 document collection (`security_logs`) in MongoDB 8.0:
 - Identity, Roles & Skills: `users`, `departments`, `analysts`, `expertise`,
   `analyst_expertise`
 - Lookup & Policy: `incident_types`, `severity`, `sla_policies`, `asset_types`,
@@ -377,7 +377,7 @@ printjson({
 ================================================================================
 4. CIMS 2.0 IMPLEMENTED DBMS ENHANCEMENTS (COMPLETED)
 ================================================================================
-All major DBMS concepts have been implemented (latest migration: 20261227_0011):
+All major DBMS concepts have been implemented (latest migration: 20261229_0012):
 
 1. Normalization to BCNF, with 2 documented exceptions (Migration 20261206_0009):
    - 22 normalized tables (20 BCNF, 2 deliberately in 2NF); 9 redundant

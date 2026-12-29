@@ -78,6 +78,7 @@ jobs:
         run: |
           alembic upgrade head
           alembic current
+          alembic check
 
       - name: Run backend unit tests
         working-directory: backend

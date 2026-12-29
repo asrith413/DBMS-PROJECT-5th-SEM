@@ -1,4 +1,5 @@
 from pathlib import Path
+import warnings
 
 from sqlalchemy import select
 
@@ -76,6 +77,12 @@ def test_severity_classifier_trains_and_predicts_all_classes(tmp_path: Path):
     )[0]
     assert prediction in model.classes_
     assert (tmp_path / "test_severity_model.joblib").exists()
+
+
+def test_severity_model_uses_no_deprecated_scikit_learn_settings():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        classifier.build_pipeline().fit(*load_training_data())
 
 
 def test_severity_suggestion_api_is_advisory(context, reporter_headers):

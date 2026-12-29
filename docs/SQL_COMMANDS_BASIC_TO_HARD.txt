@@ -1,7 +1,7 @@
 ================================================================================
 CIMS 2.0 — IMPORTANT SQL COMMANDS (BASIC TO HARD)
 ================================================================================
-Schema Version: PostgreSQL 16 (20 of 22 tables in BCNF, Migration 20261227_0011)
+Schema Version: PostgreSQL 16 (20 of 22 tables in BCNF, Migration 20261229_0012)
 Tip: All SELECT / WITH queries below can be run directly in the Admin SQL Console
      (/sql-console) or via psql!
 ================================================================================

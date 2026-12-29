@@ -2,7 +2,7 @@
 
 CIMS is a 5th-semester DBMS project built around a small security operations workflow. Reporters raise incidents, administrators assign them to analysts, analysts investigate and resolve them, and every step is audited. PostgreSQL holds the relational data and enforces many of the rules itself. MongoDB stores security-log documents. It is an academic project, not a production SOC platform.
 
-**At a glance:** 22 application tables, 11 views, 5 triggers, 12 stored functions, 11 migrations, 1 MongoDB collection, a FastAPI backend and a React frontend.
+**At a glance:** 22 application tables, 11 views, 5 triggers, 12 stored functions, 12 migrations, 1 MongoDB collection, a FastAPI backend and a React frontend.
 
 ## Quick Start
 
@@ -130,6 +130,7 @@ Two tables are not counted: Alembic's own `alembic_version`, and `lab.on_call`, 
 | `20261206_0009` | Removal of 9 redundant columns, with views and functions rebuilt |
 | `20261227_0010` | Enforced row-level security and least-privilege logins |
 | `20261227_0011` | Scratch table for the isolation-level demonstration |
+| `20261229_0012` | Drops leftover skill defaults so unverified skills stay `NULL`, and indexes `sla_policies.created_by` |
 
 Revision `0009` cannot be downgraded, because it drops columns. Restore a backup instead.
 
@@ -215,7 +216,7 @@ Push-Location backend
 Pop-Location
 ```
 
-GitHub Actions runs both groups against PostgreSQL 16 and MongoDB 8.0 and builds the frontend. The browser tests (`npm run test:e2e` in `frontend-web/`) are run by hand.
+GitHub Actions runs both groups against PostgreSQL 16 and MongoDB 8.0, runs `alembic check` so that the models and migrations cannot drift apart, and builds the frontend. The browser tests (`npm run test:e2e` in `frontend-web/`) are run by hand.
 
 ## Known Limitations
 
@@ -223,7 +224,6 @@ GitHub Actions runs both groups against PostgreSQL 16 and MongoDB 8.0 and builds
 - PostgreSQL and MongoDB are eventually consistent. If MongoDB is down, new security logs are saved in PostgreSQL and appear in searches once it returns, but existing logs cannot be read until then.
 - Login rate limits and revoked tokens are held in memory, so a restart clears them and multiple API processes would not share them.
 - List endpoints return no total count, so the interface cannot show page numbers. Incident lists return at most 200 rows, and audit and security logs at most 1,000.
-- `alembic check` reports differences between the models and the migrated schema, mainly column defaults and indexes that exist only in the migrations.
 - The audit chain is tamper-evident, not tamper-proof. A database superuser could rewrite it, and checkpoints are created only on request.
 - The local MongoDB has no authentication, although its port is loopback-only.
 - Security logs are entered through the API or seed script. There is no live SIEM feed.

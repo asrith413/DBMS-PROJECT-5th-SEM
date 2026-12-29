@@ -1,6 +1,7 @@
 import csv
 from functools import lru_cache
 import hashlib
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +39,18 @@ def load_training_data() -> tuple[list[str], list[str]]:
     return texts, labels
 
 
+def regularization() -> dict[str, float]:
+    """scikit-learn 1.10 renamed C to alpha (alpha = 1 / C), and 1.14 removes C."""
+    if "alpha" in inspect.signature(LogisticRegression).parameters:
+        return {"alpha": 0.1}
+    return {"C": 10}
+
+
 def build_pipeline() -> Pipeline:
     return Pipeline(
         [
             ("vectorizer", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)),
-            ("classifier", LogisticRegression(C=10, max_iter=2000)),
+            ("classifier", LogisticRegression(**regularization(), max_iter=2000)),
         ]
     )
 

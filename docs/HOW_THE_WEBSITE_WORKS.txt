@@ -49,7 +49,7 @@ FastAPI backend that orchestrates two complementary databases:
 
 1. PostgreSQL 16 (Port 5432, database: cims):
    The authoritative relational database storing 22 normalized (mostly BCNF)
-   tables (managed via Alembic migrations 20261122_0001 through 20261227_0011):
+   tables (managed via Alembic migrations 20261122_0001 through 20261229_0012):
    - Core & Lookup Entities: users, departments, analysts, expertise,
      analyst_expertise, incident_types, severity, sla_policies, assets,
      asset_types, asset_network_addresses, assignment_roles, threat_actors.
