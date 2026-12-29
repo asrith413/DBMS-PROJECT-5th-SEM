@@ -182,6 +182,18 @@ class Incident(Base):
             name="resolved_status_requires_date",
         ),
         Index("ix_incidents_status_reported_date", "status", "reported_date"),
+        Index(
+            "ix_incidents_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ).ddl_if(dialect="postgresql"),
+        Index(
+            "ix_incidents_description_trgm",
+            "description",
+            postgresql_using="gin",
+            postgresql_ops={"description": "gin_trgm_ops"},
+        ).ddl_if(dialect="postgresql"),
     )
 
     incident_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -506,10 +518,13 @@ class IncidentStatusHistory(Base):
 
 class Department(Base):
     __tablename__ = "departments"
+    __table_args__ = (UniqueConstraint("department_name", name="uq_departments_name"),)
 
     department_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    department_name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    department_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -520,10 +535,13 @@ class Department(Base):
 
 class Expertise(Base):
     __tablename__ = "expertise"
+    __table_args__ = (UniqueConstraint("expertise_name", name="uq_expertise_name"),)
 
     expertise_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    expertise_name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    expertise_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
 
 
 class AnalystExpertise(Base):
@@ -556,18 +574,24 @@ class AnalystExpertise(Base):
 
 class AssetType(Base):
     __tablename__ = "asset_types"
+    __table_args__ = (UniqueConstraint("type_name", name="uq_asset_types_name"),)
 
     asset_type_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    type_name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    type_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
 
 
 class AssignmentRole(Base):
     __tablename__ = "assignment_roles"
+    __table_args__ = (UniqueConstraint("role_name", name="uq_assignment_roles_name"),)
 
     role_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    role_name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    role_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
 
 
 class SlaPolicy(Base):
@@ -580,6 +604,13 @@ class SlaPolicy(Base):
         CheckConstraint(
             "effective_until IS NULL OR effective_until > effective_from",
             name="sla_policy_effective_window_valid",
+        ),
+        Index(
+            "uq_sla_policy_one_active_per_severity",
+            "severity_id",
+            unique=True,
+            postgresql_where=text("effective_until IS NULL"),
+            sqlite_where=text("effective_until IS NULL"),
         ),
     )
 
@@ -621,6 +652,20 @@ class AssetNetworkAddress(Base):
             "assigned_until IS NULL OR assigned_until >= assigned_from",
             name="asset_ip_window_valid",
         ),
+        Index(
+            "uq_asset_primary_active_ip",
+            "asset_id",
+            unique=True,
+            postgresql_where=text("is_primary = true AND assigned_until IS NULL"),
+            sqlite_where=text("is_primary = true AND assigned_until IS NULL"),
+        ),
+        Index(
+            "uq_active_network_ip",
+            "ip_address",
+            unique=True,
+            postgresql_where=text("assigned_until IS NULL"),
+            sqlite_where=text("assigned_until IS NULL"),
+        ),
     )
 
     address_id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -633,8 +678,12 @@ class AssetNetworkAddress(Base):
         String(45).with_variant(INET(), "postgresql"),
         nullable=False,
     )
-    interface_name: Mapped[str] = mapped_column(String(64), nullable=False, default="eth0")
-    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    interface_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="eth0", server_default="eth0"
+    )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
     assigned_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
